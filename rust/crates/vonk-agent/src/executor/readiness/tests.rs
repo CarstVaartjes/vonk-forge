@@ -208,6 +208,7 @@ async fn an_exited_load_ends_at_the_next_inspection_with_its_logs() {
             silent_probe().1,
             || {
                 std::future::ready(Err(crate::host_runtime::HostRuntimeError::HelperRejected {
+                    exit_account: None,
                     code: HelperErrorCode::RuntimeProcessExited,
                     diagnostic: Some("exit_code=1".to_owned()),
                     process_logs: Some(Box::new(crate::failure_evidence::detail_logs(

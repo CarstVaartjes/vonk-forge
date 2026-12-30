@@ -10,7 +10,9 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
+from vonk_agent_protocol.agent_words import FailureRecovery, FailureStage
 from vonk_agent_protocol.contracts import AgentResult, validate_result_for_operation
+from vonk_agent_protocol.failure_evidence import ExitAccount, ExitCause
 from vonk_agent_protocol.lifecycle_vocabulary import (
     ErrorCategory,
     FailureCode,
@@ -35,6 +37,7 @@ from vonk_agent_protocol.outcome import (
     outcome_state,
 )
 from vonk_agent_protocol.reason_codes.evidence import AgentEvidenceCode
+from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.wire_model import AgentProtocolError
 
 FENCE = str(uuid4())
@@ -60,7 +63,7 @@ FAILED = {
     "reason": "container runtime could not start the workload",
     "failure_kind": "temporary-dependency",
     "retry_after_seconds": 5,
-    "evidence": {"stage": "start", "helper_error_code": "operation_io"},
+    "evidence": {"stage": "runtime-adapter", "helper_error_code": "operation_io"},
 }
 DONE = {"kind": "done", "result": {"installed_bytes": 3}}
 
@@ -267,3 +270,63 @@ def test_a_raisable_category_wraps_the_wire_error_of_its_reason() -> None:
         UnknownOutcomeError("x"),
     ):
         assert bare.typed_error() is None  # no closed reason named yet
+
+
+def test_failure_vocabularies_and_the_exit_account_are_typed_on_the_wire() -> None:
+    """Catches a stage, recovery or exit account round-tripping as free text."""
+
+    account = {"code": 137, "cause": "oom_killed", "signal": 9}
+    body = AgentFailureResult.model_validate(
+        {
+            "reason": "the workload exited",
+            "stage": "runtime-adapter",
+            "recovery": "inspect-before-resume",
+            "helper_error_code": "operation_io",
+            "exit_account": account,
+        }
+    )
+    assert body.stage is FailureStage.RUNTIME_ADAPTER
+    assert body.recovery is FailureRecovery.INSPECT_BEFORE_RESUME
+    assert body.helper_error_code is HelperErrorCode.OPERATION_IO
+    assert body.exit_account == ExitAccount.model_validate(
+        {"code": 137, "cause": ExitCause.OOM_KILLED, "signal": 9}
+    )
+
+    parsed = AgentResult.parse(
+        _report(
+            "failed",
+            {
+                **FAILED,
+                "evidence": {
+                    "stage": "runtime-adapter",
+                    "helper_error_code": "operation_io",
+                    "exit_account": account,
+                },
+            },
+        )
+    )
+    assert isinstance(parsed.result, OutcomeFailed)
+    assert parsed.result.evidence is not None
+    assert parsed.result.evidence.stage is FailureStage.RUNTIME_ADAPTER
+    assert parsed.result.evidence.helper_error_code is HelperErrorCode.OPERATION_IO
+    stored = outcome_body(parsed.result)
+    assert isinstance(stored, AgentFailureResult)
+    assert stored.exit_account == body.exit_account
+
+
+def test_an_unknown_exit_cause_is_dropped_as_evidence_not_kept_as_prose() -> None:
+    """Catches a bad exit account taking the result's core down with it."""
+
+    parsed = AgentResult.parse(
+        _report(
+            "failed",
+            {
+                **FAILED,
+                "evidence": {"exit_account": {"cause": "invented-cause"}},
+            },
+        )
+    )
+    assert isinstance(parsed.result, OutcomeFailed)
+    assert AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED in parsed.evidence_warnings
+    assert parsed.result.evidence is not None
+    assert parsed.result.evidence.exit_account is None

@@ -11,6 +11,7 @@ fn response(status: HostHelperResponseStatus) -> HelperResponse {
         request_id: Some("10000000-0000-4000-8000-000000000001".parse().unwrap()),
         status,
         error_code: None,
+        exit_account: None,
         exit_code: None,
         process_running: None,
         job_progress_at: None,

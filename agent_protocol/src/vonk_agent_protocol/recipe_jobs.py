@@ -213,7 +213,7 @@ class RecipeJobEnding(_RecipeJobModel):
     the outcome evidence they come from.
     """
 
-    stage: str = Field(min_length=1, max_length=128)
+    stage: FailureStage
     # Rust uses skip_serializing_if for this optional nullable field. Both an
     # omitted field and explicit JSON null are accepted on input.
     diagnostic: str | None = Field(default=None, min_length=1, max_length=512)

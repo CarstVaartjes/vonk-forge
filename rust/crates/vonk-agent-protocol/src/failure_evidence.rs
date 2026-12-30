@@ -1,6 +1,6 @@
 pub use crate::generated::{
-    FailureDiagnostics, FailureDiagnosticsCategory as FailureCategory, FailureLogTail,
-    FailureProperty,
+    ExitAccount, ExitCause, FailureDiagnostics, FailureDiagnosticsCategory as FailureCategory,
+    FailureLogTail, FailureProperty,
 };
 
 pub use crate::generated::FAILURE_LOG_POLICY;
@@ -37,22 +37,6 @@ pub const EXIT_SUMMARY_CHARS: usize = 480;
 /// bounded by those properties, not cut at `EXIT_SUMMARY_CHARS`.
 pub const HOST_MEMORY_SUMMARY_CHARS: usize =
     MAX_PREFLIGHT_PROPERTIES * (64 + 2 + FAILURE_PROPERTY_VALUE_CHARS);
-
-/// Why a container exited, as a stable token the Controller can show and
-/// group. The helper names it; the agent decides by it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExitCause {
-    OomKilled,
-    HostMemoryExhausted,
-    BadArguments,
-    MissingFile,
-    UnsupportedGpuArch,
-    ImageArchMismatch,
-    StartRefused,
-    CrashedBySignal,
-    PythonException,
-    Unclassified,
-}
 
 impl ExitCause {
     const ALL: [Self; 10] = [

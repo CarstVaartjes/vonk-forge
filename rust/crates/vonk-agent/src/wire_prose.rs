@@ -1,6 +1,6 @@
 //! The one form a result's prose leaves the agent in.
 //!
-//! A reason, summary, detail, diagnostic or recovery is a sentence a person
+//! A reason, summary, detail or diagnostic is a sentence a person
 //! reads: it is never an identity, a path the Controller acts on or authority.
 //! The Controller refuses a host path in a result (`filesystem path values are
 //! not allowed`), so every such leaf, at any depth, has its host paths replaced
@@ -14,13 +14,12 @@ use vonk_agent_protocol::generated::AgentResult;
 /// What stands in for a host path inside prose.
 pub const HOST_PATH_MARKER: &str = "<host-path>";
 
-/// The shortest bound of any prose leaf (`recovery`): a redaction that makes a
-/// sentence longer is cut to this or its own length, so it stays within the
-/// bound the original met.
+/// A conservative prose bound: a redaction that makes a sentence longer is cut
+/// to this or its own length, so it stays within the bound the original met.
 const SHORTEST_PROSE_BOUND: usize = 128;
 
 /// The leaf names that are prose wherever they occur in a result.
-const PROSE_LEAVES: [&str; 5] = ["reason", "summary", "detail", "diagnostic", "recovery"];
+const PROSE_LEAVES: [&str; 4] = ["reason", "summary", "detail", "diagnostic"];
 
 /// `text` with every path-like token replaced by [`HOST_PATH_MARKER`].
 ///

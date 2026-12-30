@@ -10,8 +10,8 @@ use host::bounded_command;
 pub use host::collect;
 
 pub use vonk_agent_protocol::failure_evidence::{
-    EXIT_CAUSE_FIELD, EXIT_SUMMARY_EXCEPTION_FIELD, ExitCause, FailureCategory, FailureDiagnostics,
-    FailureLogTail, FailureProperty,
+    EXIT_CAUSE_FIELD, EXIT_SUMMARY_EXCEPTION_FIELD, ExitAccount, ExitCause, FailureCategory,
+    FailureDiagnostics, FailureLogTail, FailureProperty,
 };
 
 pub use vonk_agent_protocol::failure_evidence::sanitize::{
@@ -222,19 +222,22 @@ pub fn category(code: &str) -> FailureCategory {
     FailureCategory::Runtime
 }
 
-/// The diagnostics of a stopped run whose inspection answered with the host
-/// memory guard's receipt (its sanitized summary), or `None` for any other.
-pub fn host_memory_receipt(summary: &str) -> Option<FailureDiagnostics> {
-    (ExitCause::of_summary(summary) == Some(ExitCause::HostMemoryExhausted)).then(|| {
-        from_failure(
-            &AgentOperation::RecipeStart,
-            &Failure::new(
-                vonk_agent_protocol::generated::FailureCode::WorkloadHostMemoryExhausted.as_str(),
-            )
-            .diagnostic(summary)
-            .exit_summary(Some(summary)),
+/// The diagnostics of a stopped run whose inspection reported the host memory
+/// guard's typed exit cause, from its sanitized summary.
+pub fn host_memory_receipt(summary: &str) -> FailureDiagnostics {
+    from_failure(
+        &AgentOperation::RecipeStart,
+        &Failure::new(
+            vonk_agent_protocol::generated::FailureCode::WorkloadHostMemoryExhausted.as_str(),
         )
-    })
+        .diagnostic(summary)
+        .exit_summary(Some(summary))
+        .exit_account(Some(ExitAccount {
+            cause: ExitCause::HostMemoryExhausted,
+            code: None,
+            signal: None,
+        })),
+    )
 }
 
 pub fn from_failure(operation: &AgentOperation, failure: &Failure) -> FailureDiagnostics {
@@ -251,6 +254,7 @@ pub fn from_failure(operation: &AgentOperation, failure: &Failure) -> FailureDia
     .collect::<Vec<_>>()
     .join(" ");
     let mut value = collect(&phase, &code, &[], &[]);
+    value.exit_account.clone_from(&failure.exit_account);
     value
         .model_store_layout
         .clone_from(&failure.model_store_layout);
@@ -269,11 +273,9 @@ pub fn from_failure(operation: &AgentOperation, failure: &Failure) -> FailureDia
             value.preflight.push(property);
         }
     }
+    let exit_cause = failure.exit_account.as_ref().map(|account| account.cause);
     if matches!(
-        failure
-            .diagnostic
-            .as_deref()
-            .and_then(ExitCause::of_summary),
+        exit_cause,
         Some(ExitCause::OomKilled | ExitCause::HostMemoryExhausted)
     ) {
         value.category = FailureCategory::Capacity;

@@ -126,6 +126,7 @@ impl FakeHelperCall {
 
 pub(in crate::executor) fn helper_executed(request_id: Uuid) -> Vec<u8> {
     let response = HostHelperResponse {
+        exit_account: None,
         container_labels: None,
         diagnostic: None,
         error_code: None,
@@ -143,6 +144,7 @@ pub(in crate::executor) fn helper_executed(request_id: Uuid) -> Vec<u8> {
 
 pub(in crate::executor) fn helper_rejected(request_id: Uuid, code: HelperErrorCode) -> Vec<u8> {
     let response = HostHelperResponse {
+        exit_account: None,
         container_labels: None,
         diagnostic: None,
         error_code: Some(code),

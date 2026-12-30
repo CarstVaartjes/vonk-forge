@@ -117,6 +117,7 @@ pub(super) fn peers(job_id: Uuid, script: Vec<Answer>) -> Peers {
             assert_eq!(target.runtime_id, job_id);
             last = answers.next().unwrap_or(last);
             let mut response = HostHelperResponse {
+                exit_account: None,
                 installation_intent_nonce: None,
                 schema_version: 1,
                 request_id: Some(request.request_id),
@@ -303,6 +304,7 @@ async fn a_job_whose_image_is_absent_ends_failed_with_the_helpers_code() {
     // Wrong implementation: the helper's code survives only as text in the
     // job's diagnostic, so the Controller cannot re-install the rank.
     let missing = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::RuntimeImageMissing,
         diagnostic: None,
         process_logs: None,

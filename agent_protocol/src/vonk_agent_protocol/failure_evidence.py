@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from vonk_agent_protocol.page_cache import PageCacheDropEvidence
-from vonk_agent_protocol.wire_model import WireModel
+from vonk_agent_protocol.wire_model import WireEnum, WireModel
 
 MAX_DROPPED_COUNT = 2**64 - 1
 
@@ -80,9 +80,35 @@ class ModelStoreLayoutFault(WireModel):
     errno: int | None = Field(default=None, ge=1, le=4095)
 
 
+class ExitCause(WireEnum):
+    """Why a workload process exited, matching the Rust ``ExitCause`` tokens."""
+
+    OOM_KILLED = EXIT_CAUSE_TOKENS["OomKilled"]
+    HOST_MEMORY_EXHAUSTED = EXIT_CAUSE_TOKENS["HostMemoryExhausted"]
+    BAD_ARGUMENTS = EXIT_CAUSE_TOKENS["BadArguments"]
+    MISSING_FILE = EXIT_CAUSE_TOKENS["MissingFile"]
+    UNSUPPORTED_GPU_ARCH = EXIT_CAUSE_TOKENS["UnsupportedGpuArch"]
+    IMAGE_ARCH_MISMATCH = EXIT_CAUSE_TOKENS["ImageArchMismatch"]
+    START_REFUSED = EXIT_CAUSE_TOKENS["StartRefused"]
+    CRASHED_BY_SIGNAL = EXIT_CAUSE_TOKENS["CrashedBySignal"]
+    PYTHON_EXCEPTION = EXIT_CAUSE_TOKENS["PythonException"]
+    UNCLASSIFIED = EXIT_CAUSE_TOKENS["Unclassified"]
+
+
+class ExitAccount(WireModel):
+    """Typed account of a workload process exit, beside its one-line summary."""
+
+    code: int | None = Field(default=None, strict=True, ge=0, le=255)
+    cause: ExitCause
+    signal: int | None = Field(default=None, strict=True, ge=1, le=64)
+
+
 class FailureDiagnostics(WireModel):
     # Numeric subprocess status; absent when the process never started or was signalled.
     process_exit_code: int | None = Field(default=None, strict=True, ge=0, le=255)
+    # The typed exit account when the collector observed a process exit; the
+    # summary string stays beside it for a person reading the evidence.
+    exit_account: ExitAccount | None = None
     model_store_layout: ModelStoreLayoutFault | None = None
     # The page-cache drops the helper made while this workload started.
     page_cache: PageCacheDropEvidence | None = None
@@ -113,13 +139,18 @@ class FailureDiagnostics(WireModel):
     collector_errors: list[Annotated[str, Field(max_length=256)]] = Field(max_length=8)
 
     @property
-    def exit_cause(self) -> str | None:
-        """The exit cause token the helper recorded, if it is a known one."""
+    def exit_cause(self) -> ExitCause | None:
+        """The typed exit cause from the account or the preflight fact."""
+        if self.exit_account is not None:
+            return self.exit_account.cause
         recorded = next(
             (item.value for item in self.preflight if item.name == EXIT_CAUSE_FIELD),
             None,
         )
-        return recorded if recorded in KNOWN_EXIT_CAUSES else None
+        try:
+            return ExitCause(recorded) if recorded is not None else None
+        except ValueError:
+            return None
 
     @property
     def killed_from_outside(self) -> bool:
@@ -134,7 +165,7 @@ class FailureDiagnostics(WireModel):
         property; its token is the Rust ``ExitCause::HostMemoryExhausted`` one,
         read from the shared vector.
         """
-        return self.exit_cause == EXIT_CAUSE_TOKENS["HostMemoryExhausted"]
+        return self.exit_cause is ExitCause.HOST_MEMORY_EXHAUSTED
 
     @field_validator("collected_at")
     @classmethod

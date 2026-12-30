@@ -21,7 +21,7 @@ use vonk_agent_protocol::valid_sha256;
 
 use crate::operations::{CommandRunner, ProcessCommandRunner};
 use vonk_agent_protocol::failure_evidence::{
-    FailureCategory, FailureDiagnostics, FailureLogTail, FailureProperty,
+    ExitAccount, ExitCause, FailureCategory, FailureDiagnostics, FailureLogTail, FailureProperty,
 };
 use wait_timeout::ChildExt;
 
@@ -97,6 +97,11 @@ fn evidence(
         dropped_lines: Some(0),
     };
     FailureDiagnostics {
+        exit_account: Some(ExitAccount {
+            cause: ExitCause::HostMemoryExhausted,
+            code: None,
+            signal: None,
+        }),
         model_store_layout: None,
         page_cache: None,
         process_exit_code: None,
@@ -116,7 +121,7 @@ fn evidence(
             // the failure code follows from exit_cause, so no `reason`.
             property(
                 vonk_agent_protocol::failure_evidence::EXIT_CAUSE_FIELD,
-                vonk_agent_protocol::failure_evidence::ExitCause::HostMemoryExhausted.token(),
+                ExitCause::HostMemoryExhausted.token(),
             ),
             property("trigger", trigger.as_str()),
             property(

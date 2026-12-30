@@ -7,11 +7,13 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from vonk_agent_protocol.failure_evidence import FailureDiagnostics
+from vonk_agent_protocol.agent_words import FailureRecovery, FailureStage
+from vonk_agent_protocol.failure_evidence import ExitAccount, FailureDiagnostics
 from vonk_agent_protocol.identifiers import PrefixedDigest
 from vonk_agent_protocol.lifecycle_vocabulary import WaitReason
 from vonk_agent_protocol.optional_evidence import EvidenceDrop
 from vonk_agent_protocol.package_upgrade import PackageActivationReceipt
+from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.wire_model import DigestText, ErrorCode, WireEnum, WireModel
 
 
@@ -81,13 +83,14 @@ class AgentFailureResult(WireModel):
     error_code: ErrorCode | None = None
     summary: str | None = Field(default=None, min_length=1, max_length=1024)
     uncertain: bool | None = None
-    recovery: str | None = Field(default=None, min_length=1, max_length=128)
+    recovery: FailureRecovery | None = None
     wait_reason: WaitReason | None = None
     status: Literal["failed"] | None = None
     operation: AgentOperation | None = None
-    stage: str | None = Field(default=None, min_length=1, max_length=128)
+    stage: FailureStage | None = None
     diagnostic: str | None = Field(default=None, min_length=1, max_length=512)
-    helper_error_code: str | None = Field(default=None, min_length=1, max_length=128)
+    exit_account: ExitAccount | None = None
+    helper_error_code: HelperErrorCode | None = None
     helper_exit_code: int | None = Field(default=None, strict=True, ge=0, le=255)
     #: The optional evidence the Controller dropped from the agent's report,
     #: each with the field that refused it: a lost group is never silent.

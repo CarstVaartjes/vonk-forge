@@ -139,9 +139,7 @@ def test_a_job_that_waits_before_launch_on_every_attempt_ends_at_the_recovery_de
                     code=FailureCode.RUNTIME_OBSERVATION_UNAVAILABLE,
                     reason="request ledger unavailable",
                     failure_kind=AgentFailureKind.TEMPORARY_DEPENDENCY,
-                    evidence=OutcomeEvidence(
-                        stage=FailureStage.RUNTIME_PROJECTION.value
-                    ),
+                    evidence=OutcomeEvidence(stage=FailureStage.RUNTIME_PROJECTION),
                 ),
             )
         )
@@ -176,7 +174,7 @@ def test_a_job_that_waits_before_launch_on_every_attempt_ends_at_the_recovery_de
 
 @pytest.mark.parametrize("stage", sorted(JOB_PRE_LAUNCH_STAGES))
 def test_job_preparation_retries_without_replaying_an_uncertain_job(
-    agent_service, stage: str
+    agent_service, stage: FailureStage
 ) -> None:
     """A wait reported before the job's process was dispatched (its artifacts,
     image, model, inputs, storage or launch layout) is retried: this attempt
@@ -236,13 +234,15 @@ def test_job_preparation_retries_without_replaying_an_uncertain_job(
 @pytest.mark.parametrize(
     "stage",
     [
-        FailureStage.JOB_STATE.value,
-        FailureStage.OUTPUT_STORAGE.value,
-        FailureStage.RUNTIME_ADAPTER.value,
-        FailureStage.JOB_STOP.value,
+        FailureStage.JOB_STATE,
+        FailureStage.OUTPUT_STORAGE,
+        FailureStage.RUNTIME_ADAPTER,
+        FailureStage.JOB_STOP,
     ],
 )
-def test_a_job_wait_after_dispatch_is_never_reissued(agent_service, stage: str) -> None:
+def test_a_job_wait_after_dispatch_is_never_reissued(
+    agent_service, stage: FailureStage
+) -> None:
     """A stage a job also reaches after its process was dispatched never proves
     the attempt did not run: the job is never issued a second time."""
 
@@ -283,15 +283,20 @@ def test_a_reports_stage_decides_a_job_reissue_in_one_place() -> None:
 
     root = Path(__file__).resolve().parents[1] / "src" / "vonk_control"
     readers = sorted(
-        str(path.relative_to(root))
-        for path in root.rglob("*.py")
-        for node in ast.walk(ast.parse(path.read_text()))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "get"
-        and node.args
-        and isinstance(node.args[0], ast.Constant)
-        and node.args[0].value == "stage"
+        {
+            str(path.relative_to(root))
+            for path in root.rglob("*.py")
+            for node in ast.walk(ast.parse(path.read_text()))
+            if (isinstance(node, ast.Name) and node.id == "JOB_PRE_LAUNCH_STAGES")
+            or (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "stage"
+            )
+        }
     )
     assert readers == ["agent_operation_facts.py"]
 

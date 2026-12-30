@@ -672,6 +672,7 @@ fn a_busy_job_start_waits_at_a_pre_launch_stage_for_reissue() {
     // Wrong implementation: the busy refusal was re-observed, found no
     // container and ended UncertainEffect, which the Controller never reissues.
     let error = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::InstallationReconciliationBusy,
         diagnostic: None,
         process_logs: None,
@@ -684,6 +685,7 @@ fn a_busy_job_start_waits_at_a_pre_launch_stage_for_reissue() {
     );
     assert_eq!(failure.stage, Some(FailureStage::RuntimeProjection));
     let possibly_effect = crate::host_runtime::HostRuntimeError::HelperRejected {
+        exit_account: None,
         code: HelperErrorCode::OperationFailed,
         diagnostic: None,
         process_logs: None,
@@ -700,6 +702,7 @@ fn a_job_the_helper_refuses_as_sent_ends_on_its_first_occurrence() {
     for (error, code) in [
         (
             crate::host_runtime::HostRuntimeError::HelperRejected {
+                exit_account: None,
                 code: HelperErrorCode::RuntimePlanRefused,
                 diagnostic: None,
                 process_logs: None,

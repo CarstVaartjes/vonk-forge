@@ -20,8 +20,8 @@ use crate::failure_evidence::{self, FailureProcessLogs, sanitize_text};
 use vonk_agent_protocol::AgentClaim;
 use vonk_agent_protocol::generated::AgentResult;
 use vonk_agent_protocol::generated::{
-    AgentFailureKind, AgentOperation, AgentResultResult, AgentResultState, FailureCode,
-    FailureStage, HelperErrorCode, OutcomeDone, OutcomeDoneKind, OutcomeDoneResult,
+    AgentFailureKind, AgentOperation, AgentResultResult, AgentResultState, ExitAccount,
+    FailureCode, FailureStage, HelperErrorCode, OutcomeDone, OutcomeDoneKind, OutcomeDoneResult,
     OutcomeEvidence, OutcomeFailed, OutcomeFailedKind, OutcomeUnknown, OutcomeUnknownKind,
     RecipeJobRunResult, WaitReason,
 };
@@ -48,6 +48,8 @@ pub struct Failure {
     /// The helper's whole process-exit summary, whose typed facts become the
     /// diagnostics' properties; `diagnostic` is its bounded wire copy.
     pub exit_summary: Option<String>,
+    /// The typed exit account beside that summary.
+    pub exit_account: Option<ExitAccount>,
     pub model_store_layout: Option<vonk_agent_protocol::generated::ModelStoreLayoutFault>,
     /// The page-cache drops made while the failed workload started.
     pub page_cache: Option<vonk_agent_protocol::generated::PageCacheDropEvidence>,
@@ -74,6 +76,7 @@ impl Failure {
             stage: None,
             diagnostic: None,
             exit_summary: None,
+            exit_account: None,
             model_store_layout: None,
             page_cache: None,
             readiness_refused_status: None,
@@ -113,6 +116,11 @@ impl Failure {
 
     pub fn exit_summary(mut self, summary: Option<&str>) -> Self {
         self.exit_summary = summary.map(str::to_owned);
+        self
+    }
+
+    pub fn exit_account(mut self, account: Option<ExitAccount>) -> Self {
+        self.exit_account = account;
         self
     }
 
@@ -207,10 +215,11 @@ impl UnknownEvidence {
                 .map(sanitize_text)
                 .map(|text| text.chars().take(512).collect::<String>())
                 .filter(|text| !text.is_empty()),
-            helper_error_code: self.helper_error_code.map(|code| code.to_string()),
+            helper_error_code: self.helper_error_code,
             helper_exit_code: None,
             package_activation: None,
-            stage: Some(self.stage.to_string()),
+            stage: Some(self.stage),
+            exit_account: None,
         }
     }
 }
@@ -425,6 +434,7 @@ fn finish_failure(operation: &AgentOperation, failure: Failure) -> OutcomeFailed
                     helper_exit_code: None,
                     package_activation: None,
                     stage: None,
+                    exit_account: None,
                 }
             });
         return OutcomeFailed {
@@ -490,10 +500,11 @@ fn finish_failure(operation: &AgentOperation, failure: Failure) -> OutcomeFailed
                 .map(sanitize_text)
                 .map(|text| text.chars().take(512).collect::<String>())
                 .filter(|text| !text.is_empty()),
-            helper_error_code: helper_code.map(|code| code.to_string()),
+            helper_error_code: helper_code,
             helper_exit_code,
             package_activation: failure.package_activation,
-            stage: failure.stage.map(|stage| stage.to_string()),
+            stage: failure.stage,
+            exit_account: failure.exit_account,
         }),
         receipt: None,
     }

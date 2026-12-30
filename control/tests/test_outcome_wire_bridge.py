@@ -52,7 +52,7 @@ EVIDENCE = {
     "diagnostics": DIAGNOSTICS,
     "helper_error_code": "operation_io",
     "helper_exit_code": 2,
-    "stage": "start",
+    "stage": "runtime-adapter",
     "diagnostic": "helper refused the start",
 }
 UNKNOWN = {

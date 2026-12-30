@@ -103,7 +103,6 @@ REVIEWED_CORE_DEFAULTS = {
     "AgentFailureResult.operation",
     "AgentFailureResult.package_activation",
     "AgentFailureResult.reason",
-    "AgentFailureResult.recovery",
     "AgentFailureResult.retry_after_seconds",
     "AgentFailureResult.status",
     "AgentFailureResult.summary",
@@ -346,6 +345,11 @@ CASES: list[
             ),
             "result.diagnostic": _failed_result(diagnostic="x" * 600),
             "result.stage": _failed_result(stage="s" * 200),
+            "result.recovery": _failed_result(recovery="x" * 200),
+            "result.exit_account": _failed_result(exit_account={"cause": "bogus"}),
+            "result.diagnostics.exit_account": _failed_result(
+                diagnostics=_diagnostics() | {"exit_account": {"cause": "bogus"}}
+            ),
             "result.helper_error_code": _failed_result(helper_error_code=""),
             "result.helper_exit_code": _failed_result(helper_exit_code=900),
             "result.preload_diagnostics": {
@@ -434,7 +438,7 @@ def test_invalid_optional_evidence_keeps_the_mandatory_core(
 
 
 _RESULT_EVIDENCE = {
-    "stage": "package-install",
+    "stage": "runtime-adapter",
     "diagnostic": "helper exited",
     "helper_error_code": "package_install_failed",
     "helper_exit_code": 75,
@@ -505,6 +509,22 @@ def test_an_invalid_result_evidence_field_costs_only_itself(
             assert getattr(stored, name) == redact_host_paths(str(poison[name]))
         else:
             assert getattr(stored, name) is None, name
+
+
+def test_a_bad_diagnostics_exit_account_costs_only_itself() -> None:
+    """Catches dropping the whole diagnostics document for a bad exit_account."""
+
+    diagnostics = _diagnostics()
+    accepted = AgentResult.model_validate(
+        _failed_result(diagnostics=diagnostics | {"exit_account": {"cause": "bogus"}})
+    )
+    assert accepted.evidence_warnings == (
+        AgentEvidenceCode.FAILURE_EXIT_ACCOUNT_DROPPED,
+    )
+    stored = accepted.stored_result()
+    assert stored.diagnostics is not None
+    assert stored.diagnostics.exit_account is None
+    assert stored.diagnostics.phase == diagnostics["phase"]
 
 
 def test_telemetry_batch_survives_one_samples_invalid_reading() -> None:

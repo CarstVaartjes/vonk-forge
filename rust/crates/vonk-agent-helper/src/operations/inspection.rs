@@ -36,16 +36,16 @@ pub(crate) fn process_exited(
         Ok(_) => (None, Some("the container log command failed")),
         Err(_) => (None, Some("the container log command did not run")),
     };
-    let exit_summary = crate::runtime_logs::exit_summary(
-        exit.as_ref().map_err(|e| *e),
-        captured.as_ref(),
-        capture_error,
-    );
+    let exit_result = exit.as_ref().map_err(|e| *e);
+    let exit_summary =
+        crate::runtime_logs::exit_summary(exit_result, captured.as_ref(), capture_error);
+    let exit_account = crate::runtime_logs::exit_account(exit_result, captured.as_ref());
     let logs = captured.map(|captured| Box::new(captured.into_retained()));
     OperationError::RuntimeProcessExited {
         logs,
         capture_error,
         exit_summary,
+        exit_account,
     }
 }
 
@@ -92,6 +92,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     return Err(OperationError::InvalidOperation);
                 }
                 Ok(RunInspection {
+                    exit_account: None,
                     running: self
                         .installation_runtime_present(&target.installation_id.to_string(), false)?,
                     ..RunInspection::default()
@@ -147,6 +148,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                         "the run identity was too short to authorise reading its output".into()
                     }),
                     container_labels: named.labels,
+                    exit_account: None,
                 })
             }
             RunInspectTarget::ContainerRunTarget(target) => self.runtime_run_inspect_detail(
@@ -213,6 +215,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
         }
         match self.reobserve_by_identity(identity, run_id, plan_digest) {
             Reobserved::Running => Ok(RunInspection {
+                exit_account: None,
                 job_progress_at: self.job_progress_at(runtime_id),
                 running: true,
                 ..RunInspection::default()
@@ -224,12 +227,15 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 if matches!(mode, EffectObservation::Job) {
                     self.grant_agent_output_read(runtime_id);
                 }
-                let (logs, log_error) = if include_logs && code != 0 {
+                let (logs, log_error, exit_account) = if include_logs && code != 0 {
                     let (logs, exit) = self.container_exit_evidence(&format!("vonk-{runtime_id}"));
                     match process_exited(logs, exit) {
                         OperationError::RuntimeProcessExited {
-                            logs, exit_summary, ..
-                        } => (logs, Some(exit_summary)),
+                            logs,
+                            exit_summary,
+                            exit_account,
+                            ..
+                        } => (logs, Some(exit_summary), Some(exit_account)),
                         OperationError::InvalidOperation
                         | OperationError::RuntimePlanRefused
                         | OperationError::UnsafePath
@@ -254,10 +260,10 @@ impl<R: CommandRunner> OperationExecutor<R> {
                         | OperationError::StopUncertain
                         | OperationError::InstallationReconciliationBusy
                         | OperationError::InstallationReconciliationStorageUnavailable
-                        | OperationError::Io(_) => (None, None),
+                        | OperationError::Io(_) => (None, None, None),
                     }
                 } else {
-                    (None, None)
+                    (None, None, None)
                 };
                 Ok(RunInspection {
                     running: false,
@@ -266,6 +272,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     logs,
                     log_error,
                     container_labels: None,
+                    exit_account,
                 })
             }
             // Removed after its exit was retained: that exit is the answer.
@@ -411,6 +418,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
             logs: None,
             log_error: None,
             container_labels: None,
+            exit_account: None,
         };
         let ContainerRunTarget {
             archive_sha256,
@@ -520,6 +528,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                     logs: None,
                     log_error: None,
                     container_labels,
+                    exit_account: None,
                 });
             }
             // Read-only: the exact, identity-checked container's tail while it
@@ -552,6 +561,7 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 logs,
                 log_error,
                 container_labels,
+                exit_account: None,
             });
         }
         if *running == "false"
@@ -566,6 +576,11 @@ impl<R: CommandRunner> OperationExecutor<R> {
                 logs: None,
                 log_error: Some(crate::host_memory_guard::summary(&evidence)),
                 container_labels: None,
+                exit_account: Some(ExitAccount {
+                    cause: ExitCause::HostMemoryExhausted,
+                    code: None,
+                    signal: None,
+                }),
             });
         }
         if *running == "false" && capture_failure {

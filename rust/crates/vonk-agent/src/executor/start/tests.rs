@@ -137,6 +137,7 @@ async fn collective_readiness_retries_inspection_without_repreparing_a_launched_
             let grant: vonk_agent_protocol::SignedHostHelperGrant =
                 serde_json::from_slice(&bytes).unwrap();
             let response = vonk_agent_protocol::generated::HostHelperResponse {
+                exit_account: None,
                 schema_version: 1, request_id: Some(grant.claims.request_id),
                 status: vonk_agent_protocol::generated::HostHelperResponseStatus::ContainerRuntimeRequestExecuted,
                 process_running: None, exit_code: Some(0),
@@ -338,6 +339,7 @@ async fn collective_start_with_drops(
         let grant: vonk_agent_protocol::SignedHostHelperGrant =
             serde_json::from_slice(&bytes).unwrap();
         let response = vonk_agent_protocol::generated::HostHelperResponse {
+            exit_account: None,
             schema_version: 1,
             request_id: Some(grant.claims.request_id),
             status: vonk_agent_protocol::generated::HostHelperResponseStatus::ContainerRuntimeRequestExecuted,

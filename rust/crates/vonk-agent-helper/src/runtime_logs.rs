@@ -20,7 +20,7 @@
 pub use vonk_agent_protocol::failure_evidence::ExitCause;
 use vonk_agent_protocol::failure_evidence::sanitize::sanitize_stream;
 use vonk_agent_protocol::failure_evidence::{EXIT_CAUSE_FIELD, LOG_TAIL_BYTES};
-use vonk_agent_protocol::generated::{FailureLogTail, HostHelperProcessLogs};
+use vonk_agent_protocol::generated::{ExitAccount, FailureLogTail, HostHelperProcessLogs};
 
 use crate::package_command::STREAM_RETAINED_BYTES;
 
@@ -351,6 +351,29 @@ fn classify_retained(
     ExitCause::Unclassified
 }
 
+/// The typed account of an exited container, beside [`exit_summary`].
+///
+/// A Unix exit status above 128 names the signal that ended the process; a
+/// status that is not a signal ending carries no signal.
+pub fn exit_account(
+    exit: Result<&ContainerExit, &'static str>,
+    output: Option<&CapturedOutput>,
+) -> ExitAccount {
+    let code = exit
+        .ok()
+        .and_then(|state| state.exit_code)
+        .and_then(|code| u32::try_from(code).ok())
+        .filter(|code| *code <= 255);
+    let signal = code
+        .and_then(|code| code.checked_sub(128))
+        .filter(|signal| (1..=64).contains(signal));
+    ExitAccount {
+        cause: classify(exit.ok(), output),
+        code,
+        signal,
+    }
+}
+
 /// The one-line, machine-readable account of an exited container.  It is never
 /// empty: when the runtime could not be asked, that is itself the account, so a
 /// process-exit failure always says either what happened or why that is unknown.
@@ -410,11 +433,13 @@ pub fn exit_summary(
 /// typed facts and keeps its own bound; every other summary is cut at
 /// `EXIT_SUMMARY_CHARS`. The reason stays a separate token so the last fact
 /// (`observed_at`) is never glued to it.
-pub fn exited_diagnostic(exit_summary: &str, capture_error: Option<&str>) -> String {
-    use vonk_agent_protocol::failure_evidence::{
-        EXIT_SUMMARY_CHARS, ExitCause as Cause, HOST_MEMORY_SUMMARY_CHARS,
-    };
-    let bound = if Cause::of_summary(exit_summary) == Some(Cause::HostMemoryExhausted) {
+pub fn exited_diagnostic(
+    exit_summary: &str,
+    capture_error: Option<&str>,
+    exit_cause: ExitCause,
+) -> String {
+    use vonk_agent_protocol::failure_evidence::{EXIT_SUMMARY_CHARS, HOST_MEMORY_SUMMARY_CHARS};
+    let bound = if exit_cause == ExitCause::HostMemoryExhausted {
         HOST_MEMORY_SUMMARY_CHARS
     } else {
         EXIT_SUMMARY_CHARS

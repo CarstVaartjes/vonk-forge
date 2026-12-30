@@ -44,6 +44,7 @@ pub(super) struct WorkloadEvidence {
     pub logs: Option<crate::failure_evidence::FailureProcessLogs>,
     pub account: String,
     pub exit_summary: Option<String>,
+    pub exit_account: Option<crate::failure_evidence::ExitAccount>,
 }
 
 /// A failure that carries the workload's own output, or the typed reason there
@@ -63,6 +64,7 @@ pub(super) fn failed_with_evidence(
                     .collect::<String>(),
             )
             .exit_summary(evidence.exit_summary.as_deref())
+            .exit_account(evidence.exit_account.clone())
             .readiness_refused_status(refused_status)
             .process_logs(evidence.logs),
     )
@@ -89,6 +91,7 @@ pub(super) fn cancelled_with_evidence(
                 failure
                     .diagnostic(account)
                     .exit_summary(evidence.exit_summary.as_deref())
+                    .exit_account(evidence.exit_account.clone())
                     .process_logs(evidence.logs),
             )
         }
@@ -96,6 +99,7 @@ pub(super) fn cancelled_with_evidence(
             let read = Failure::new("start stop unconfirmed")
                 .diagnostic(account)
                 .exit_summary(evidence.exit_summary.as_deref())
+                .exit_account(evidence.exit_account.clone())
                 .process_logs(evidence.logs);
             unconfirmed.evidence.diagnostics = Some(crate::failure_evidence::from_failure(
                 &AgentOperation::RecipeStart,
@@ -323,12 +327,10 @@ pub(super) fn runtime_observation_failure(
             error.process_logs(),
             diagnostic.as_deref(),
         ))
-        .exit_summary(error.diagnostic());
-    if diagnostic
-        .as_deref()
-        .and_then(crate::failure_evidence::ExitCause::of_summary)
-        == Some(crate::failure_evidence::ExitCause::HostMemoryExhausted)
-    {
+        .exit_summary(error.diagnostic())
+        .exit_account(error.exit_account().cloned());
+    let exit_cause = error.exit_account().map(|account| account.cause);
+    if exit_cause == Some(crate::failure_evidence::ExitCause::HostMemoryExhausted) {
         failure = failure.code(FailureCode::WorkloadHostMemoryExhausted);
     }
     if let Some(diagnostic) = &diagnostic {

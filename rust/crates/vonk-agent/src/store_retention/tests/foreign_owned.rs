@@ -85,6 +85,7 @@ fn foreign_owned_scopes_leave_through_helper_with_progress() {
             let request = vonk_agent_protocol::parse_strict(&raw).unwrap();
             executor.remove_agent_store(&request).unwrap();
             let response = HostHelperResponse {
+                exit_account: None,
                 schema_version: 1,
                 request_id: Some(request.request_id),
                 status: HostHelperResponseStatus::ContainerRuntimeRequestExecuted,

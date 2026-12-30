@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field
 
 from vonk_agent_protocol.agent_words import HostHelperResponseStatus
-from vonk_agent_protocol.failure_evidence import FailureLogTail
+from vonk_agent_protocol.failure_evidence import ExitAccount, FailureLogTail
 from vonk_agent_protocol.identifiers import Digest, Uuid4Text
 from vonk_agent_protocol.reason_codes.helpers import HelperErrorCode
 from vonk_agent_protocol.wire_model import MAX_RUN_GENERATION, WireModel
@@ -57,6 +57,8 @@ class HostHelperResponse(WireModel):
     # Carried by a rejected run inspection and by an executed one-shot job that
     # exited unsuccessfully or timed out.
     diagnostic: Annotated[str, Field(max_length=8192)] | None = None
+    # The typed exit account beside the summary diagnostic.
+    exit_account: ExitAccount | None = None
     # The container's own bounded output, captured before the helper removed it
     # (a failed job or an exited workload) or read while it ran (an inspection
     # that asked for logs).

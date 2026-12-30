@@ -27,6 +27,8 @@ pub enum HostRuntimeError {
     HelperRejected {
         code: HelperErrorCode,
         diagnostic: Option<String>,
+        /// The typed exit account the helper reported with the exit.
+        exit_account: Option<vonk_agent_protocol::generated::ExitAccount>,
         /// The rejected container's own retained output, per stream, when the
         /// helper could read it. Absence is reported, never read as empty.
         process_logs: Option<Box<FailureProcessLogs>>,
@@ -261,6 +263,18 @@ impl HostRuntimeError {
         }
     }
 
+    /// The typed exit account a rejected process exit carried.
+    pub fn exit_account(&self) -> Option<&vonk_agent_protocol::generated::ExitAccount> {
+        match self {
+            Self::HelperRejected { exit_account, .. } => exit_account.as_ref(),
+            Self::Io(_)
+            | Self::Controller(_)
+            | Self::HelperProtocol(_)
+            | Self::HelperProtocolBound { .. }
+            | Self::StopUncertain => None,
+        }
+    }
+
     /// The rejected container's own retained output, when the helper read it.
     pub fn process_logs(&self) -> Option<&FailureProcessLogs> {
         match self {
@@ -271,5 +285,28 @@ impl HostRuntimeError {
             | Self::HelperProtocolBound { .. }
             | Self::StopUncertain => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vonk_agent_protocol::generated::{ExitAccount, ExitCause};
+
+    #[test]
+    fn cause_keeps_the_diagnostic_beside_an_exit_account() {
+        let error = HostRuntimeError::HelperRejected {
+            code: HelperErrorCode::RuntimeProcessExited,
+            diagnostic: Some("exit_code=1 exit_cause=python_exception".to_owned()),
+            exit_account: Some(ExitAccount {
+                cause: ExitCause::PythonException,
+                code: Some(1),
+                signal: None,
+            }),
+            process_logs: None,
+        };
+        let cause = error.cause();
+        assert!(cause.contains("runtime_process_exited"));
+        assert!(cause.contains("exit_code=1 exit_cause=python_exception"));
     }
 }

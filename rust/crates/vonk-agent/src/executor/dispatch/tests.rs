@@ -173,6 +173,7 @@ fn helper_install_and_response_loss_reach_unknown_wire_then_accept_a_fresh_hando
                 continue;
             }
             let response = HostHelperResponse {
+                exit_account: None,
                 schema_version: 1,
                 request_id: Some(request_id),
                 installation_intent_nonce: None,

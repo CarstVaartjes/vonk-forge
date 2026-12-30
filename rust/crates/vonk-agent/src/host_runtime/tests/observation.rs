@@ -177,6 +177,7 @@ async fn cancelled_observation_pages_keep_native_slots_and_leave_foreground_work
                     process_running: Some(true),
                     job_progress_at: None,
                     exit_code: None,
+                    exit_account: None,
                     error_code: None,
                     diagnostic: None,
                     process_logs: None,

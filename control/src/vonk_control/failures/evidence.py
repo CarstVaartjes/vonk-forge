@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from vonk_agent_protocol.agent_words import ProfileChildJobKind
 from vonk_agent_protocol.failure_evidence import (
     LOG_TAIL_BYTES,
+    ExitCause,
     FailureDiagnostics,
     FailureLogTail,
     add_known_dropped_bytes,
@@ -336,6 +337,11 @@ def failure_code(result: OperationResultFacts) -> tuple[str, str | None]:
 def classification(kind: str, result: OperationResultFacts) -> FailureCategory:
     # Phase/state comes from typed fields. Classification uses stable emitted
     # error/diagnostic codes, never searches logs to invent operation progress.
+    if result.exit_account is not None and result.exit_account.cause in {
+        ExitCause.OOM_KILLED,
+        ExitCause.HOST_MEMORY_EXHAUSTED,
+    }:
+        return "capacity"
     code = " ".join(
         value or ""
         for value in (
@@ -500,6 +506,7 @@ def collect_failure(item: FailedAttempt, *, now: datetime) -> FailureEvidenceBun
             collected_at=now.isoformat(),
             phase=safe_text(str(phase))[:80],
             category=classification(item.kind, result),
+            exit_account=result.exit_account,
             stdout=log_tail(result.stdout or ""),
             stderr=log_tail(result.stderr or result.log_excerpt or ""),
             versions=[],

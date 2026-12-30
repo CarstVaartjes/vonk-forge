@@ -38,6 +38,7 @@ fn a_process_exit_always_carries_logs_or_a_typed_reason_none_were_read() {
                 logs,
                 capture_error,
                 exit_summary,
+                exit_account: _,
             } = process_exited(log.clone(), exit)
             else {
                 panic!("a process exit must stay a process exit");

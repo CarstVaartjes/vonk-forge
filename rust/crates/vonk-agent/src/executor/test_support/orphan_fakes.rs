@@ -463,6 +463,7 @@ fn reply(stream: &mut std::os::unix::net::UnixStream, response: &HostHelperRespo
 
 fn bare_response(request_id: Option<Uuid>, status: HostHelperResponseStatus) -> HostHelperResponse {
     HostHelperResponse {
+        exit_account: None,
         schema_version: 1,
         request_id,
         status,

@@ -360,6 +360,8 @@ pub enum AgentEvidenceCode {
     AgentEvidenceFailureDiagnosticLineDropped,
     #[serde(rename = "agent_evidence.failure_diagnostics_dropped")]
     AgentEvidenceFailureDiagnosticsDropped,
+    #[serde(rename = "agent_evidence.failure_exit_account_dropped")]
+    AgentEvidenceFailureExitAccountDropped,
     #[serde(rename = "agent_evidence.failure_helper_error_code_dropped")]
     AgentEvidenceFailureHelperErrorCodeDropped,
     #[serde(rename = "agent_evidence.failure_helper_exit_code_dropped")]
@@ -368,6 +370,8 @@ pub enum AgentEvidenceCode {
     AgentEvidenceFailurePageCacheDropped,
     #[serde(rename = "agent_evidence.failure_stage_dropped")]
     AgentEvidenceFailureStageDropped,
+    #[serde(rename = "agent_evidence.failure_recovery_dropped")]
+    AgentEvidenceFailureRecoveryDropped,
     #[serde(rename = "agent_evidence.inventory_fabric_dropped")]
     AgentEvidenceInventoryFabricDropped,
     #[serde(rename = "agent_evidence.inventory_host_settings_dropped")]
@@ -407,6 +411,9 @@ impl ::std::fmt::Display for AgentEvidenceCode {
             Self::AgentEvidenceFailureDiagnosticsDropped => {
                 f.write_str("agent_evidence.failure_diagnostics_dropped")
             }
+            Self::AgentEvidenceFailureExitAccountDropped => {
+                f.write_str("agent_evidence.failure_exit_account_dropped")
+            }
             Self::AgentEvidenceFailureHelperErrorCodeDropped => {
                 f.write_str("agent_evidence.failure_helper_error_code_dropped")
             }
@@ -418,6 +425,9 @@ impl ::std::fmt::Display for AgentEvidenceCode {
             }
             Self::AgentEvidenceFailureStageDropped => {
                 f.write_str("agent_evidence.failure_stage_dropped")
+            }
+            Self::AgentEvidenceFailureRecoveryDropped => {
+                f.write_str("agent_evidence.failure_recovery_dropped")
             }
             Self::AgentEvidenceInventoryFabricDropped => {
                 f.write_str("agent_evidence.inventory_fabric_dropped")
@@ -473,6 +483,9 @@ impl ::std::str::FromStr for AgentEvidenceCode {
             "agent_evidence.failure_diagnostics_dropped" => {
                 Ok(Self::AgentEvidenceFailureDiagnosticsDropped)
             }
+            "agent_evidence.failure_exit_account_dropped" => {
+                Ok(Self::AgentEvidenceFailureExitAccountDropped)
+            }
             "agent_evidence.failure_helper_error_code_dropped" => {
                 Ok(Self::AgentEvidenceFailureHelperErrorCodeDropped)
             }
@@ -483,6 +496,9 @@ impl ::std::str::FromStr for AgentEvidenceCode {
                 Ok(Self::AgentEvidenceFailurePageCacheDropped)
             }
             "agent_evidence.failure_stage_dropped" => Ok(Self::AgentEvidenceFailureStageDropped),
+            "agent_evidence.failure_recovery_dropped" => {
+                Ok(Self::AgentEvidenceFailureRecoveryDropped)
+            }
             "agent_evidence.inventory_fabric_dropped" => {
                 Ok(Self::AgentEvidenceInventoryFabricDropped)
             }
@@ -698,13 +714,13 @@ pub struct AgentFailureResult {
     pub error_code: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(default)]
+    pub exit_account: ::std::option::Option<ExitAccount>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub failure_kind: ::std::option::Option<AgentFailureKind>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-    )]
     #[serde(default)]
-    pub helper_error_code: ::std::option::Option<::std::string::String>,
+    pub helper_error_code: ::std::option::Option<HelperErrorCode>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
     #[serde(default)]
@@ -722,11 +738,8 @@ pub struct AgentFailureResult {
     #[serde(default)]
     pub reason: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-    )]
     #[serde(default)]
-    pub recovery: ::std::option::Option<::std::string::String>,
+    pub recovery: ::std::option::Option<FailureRecovery>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
@@ -734,11 +747,8 @@ pub struct AgentFailureResult {
     #[serde(default)]
     pub retry_after_seconds: ::std::option::Option<u32>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-    )]
     #[serde(default)]
-    pub stage: ::std::option::Option<::std::string::String>,
+    pub stage: ::std::option::Option<FailureStage>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<AgentFailureResultStatusRule, 0, {usize::MAX}>>>"
@@ -4420,6 +4430,91 @@ impl ::std::convert::TryFrom<::std::string::String>
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[derive(Eq)]
+pub struct ExitAccount {
+    pub cause: ExitCause,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
+    #[serde(default)]
+    pub code: ::std::option::Option<u32>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 64>>>")]
+    #[serde(default)]
+    pub signal: ::std::option::Option<u32>,
+}
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ExitCause {
+    #[serde(rename = "oom_killed")]
+    OomKilled,
+    #[serde(rename = "host_memory_exhausted")]
+    HostMemoryExhausted,
+    #[serde(rename = "bad_arguments")]
+    BadArguments,
+    #[serde(rename = "missing_file")]
+    MissingFile,
+    #[serde(rename = "unsupported_gpu_arch")]
+    UnsupportedGpuArch,
+    #[serde(rename = "image_arch_mismatch")]
+    ImageArchMismatch,
+    #[serde(rename = "start_refused")]
+    StartRefused,
+    #[serde(rename = "crashed_by_signal")]
+    CrashedBySignal,
+    #[serde(rename = "python_exception")]
+    PythonException,
+    #[serde(rename = "unclassified")]
+    Unclassified,
+}
+impl ::std::fmt::Display for ExitCause {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::OomKilled => f.write_str("oom_killed"),
+            Self::HostMemoryExhausted => f.write_str("host_memory_exhausted"),
+            Self::BadArguments => f.write_str("bad_arguments"),
+            Self::MissingFile => f.write_str("missing_file"),
+            Self::UnsupportedGpuArch => f.write_str("unsupported_gpu_arch"),
+            Self::ImageArchMismatch => f.write_str("image_arch_mismatch"),
+            Self::StartRefused => f.write_str("start_refused"),
+            Self::CrashedBySignal => f.write_str("crashed_by_signal"),
+            Self::PythonException => f.write_str("python_exception"),
+            Self::Unclassified => f.write_str("unclassified"),
+        }
+    }
+}
+impl ::std::str::FromStr for ExitCause {
+    type Err = error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
+        match value {
+            "oom_killed" => Ok(Self::OomKilled),
+            "host_memory_exhausted" => Ok(Self::HostMemoryExhausted),
+            "bad_arguments" => Ok(Self::BadArguments),
+            "missing_file" => Ok(Self::MissingFile),
+            "unsupported_gpu_arch" => Ok(Self::UnsupportedGpuArch),
+            "image_arch_mismatch" => Ok(Self::ImageArchMismatch),
+            "start_refused" => Ok(Self::StartRefused),
+            "crashed_by_signal" => Ok(Self::CrashedBySignal),
+            "python_exception" => Ok(Self::PythonException),
+            "unclassified" => Ok(Self::Unclassified),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ExitCause {
+    type Error = error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ExitCause {
+    type Error = error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, error::ConversionError> {
+        value.parse()
+    }
+}
+#[derive(::serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[derive(Eq)]
 pub struct ExpiredRenewRequest {
     #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 16384>>")]
     pub csr: ::std::string::String,
@@ -4645,6 +4740,9 @@ pub struct FailureDiagnostics {
     pub collector_errors: ::std::vec::Vec<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(default)]
+    pub exit_account: ::std::option::Option<ExitAccount>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
     pub model_store_layout: ::std::option::Option<ModelStoreLayoutFault>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(default)]
@@ -4777,6 +4875,45 @@ pub struct FailureProperty {
     pub name: ::std::string::String,
     #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 0, 256>>")]
     pub value: ::std::string::String,
+}
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum FailureRecovery {
+    #[serde(rename = "inspect-before-resume")]
+    InspectBeforeResume,
+    #[serde(rename = "retry-or-inspect")]
+    RetryOrInspect,
+}
+impl ::std::fmt::Display for FailureRecovery {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::InspectBeforeResume => f.write_str("inspect-before-resume"),
+            Self::RetryOrInspect => f.write_str("retry-or-inspect"),
+        }
+    }
+}
+impl ::std::str::FromStr for FailureRecovery {
+    type Err = error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
+        match value {
+            "inspect-before-resume" => Ok(Self::InspectBeforeResume),
+            "retry-or-inspect" => Ok(Self::RetryOrInspect),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for FailureRecovery {
+    type Error = error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for FailureRecovery {
+    type Error = error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, error::ConversionError> {
+        value.parse()
+    }
 }
 #[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum FailureStage {
@@ -6130,6 +6267,9 @@ pub struct HostHelperResponse {
     #[serde(default)]
     pub error_code: ::std::option::Option<HelperErrorCode>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
+    pub exit_account: ::std::option::Option<ExitAccount>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
     #[serde(default)]
     pub exit_code: ::std::option::Option<u32>,
@@ -6334,6 +6474,9 @@ pub struct HostOperationOutcome {
     )]
     #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
+    pub exit_account: ::std::option::Option<ExitAccount>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>>"
@@ -10101,9 +10244,8 @@ pub struct OperationMemberProgress {
     )]
     #[serde(default)]
     pub smoothed_bytes_per_second: ::std::option::Option<f64>,
-    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 32>>")]
     #[serde(default = "default_operation_member_progress_state")]
-    pub state: ::std::string::String,
+    pub state: OperationMemberState,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
@@ -10153,6 +10295,85 @@ impl ::std::convert::TryFrom<&str> for OperationMemberProgressActivity {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for OperationMemberProgressActivity {
+    type Error = error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, error::ConversionError> {
+        value.parse()
+    }
+}
+#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum OperationMemberState {
+    #[serde(rename = "queued")]
+    Queued,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "observing")]
+    Observing,
+    #[serde(rename = "backoff")]
+    Backoff,
+    #[serde(rename = "accepted")]
+    Accepted,
+    #[serde(rename = "succeeded")]
+    Succeeded,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    #[serde(rename = "superseded")]
+    Superseded,
+    #[serde(rename = "uncertain")]
+    Uncertain,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+impl ::std::fmt::Display for OperationMemberState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Queued => f.write_str("queued"),
+            Self::Pending => f.write_str("pending"),
+            Self::Running => f.write_str("running"),
+            Self::Observing => f.write_str("observing"),
+            Self::Backoff => f.write_str("backoff"),
+            Self::Accepted => f.write_str("accepted"),
+            Self::Succeeded => f.write_str("succeeded"),
+            Self::Failed => f.write_str("failed"),
+            Self::Cancelled => f.write_str("cancelled"),
+            Self::Superseded => f.write_str("superseded"),
+            Self::Uncertain => f.write_str("uncertain"),
+            Self::Unknown => f.write_str("unknown"),
+        }
+    }
+}
+impl ::std::str::FromStr for OperationMemberState {
+    type Err = error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
+        match value {
+            "queued" => Ok(Self::Queued),
+            "pending" => Ok(Self::Pending),
+            "running" => Ok(Self::Running),
+            "observing" => Ok(Self::Observing),
+            "backoff" => Ok(Self::Backoff),
+            "accepted" => Ok(Self::Accepted),
+            "succeeded" => Ok(Self::Succeeded),
+            "failed" => Ok(Self::Failed),
+            "cancelled" => Ok(Self::Cancelled),
+            "superseded" => Ok(Self::Superseded),
+            "uncertain" => Ok(Self::Uncertain),
+            "unknown" => Ok(Self::Unknown),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for OperationMemberState {
+    type Error = error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for OperationMemberState {
     type Error = error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -10670,11 +10891,11 @@ pub struct OutcomeEvidence {
     #[serde(default)]
     pub diagnostics: ::std::option::Option<FailureDiagnostics>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-    )]
     #[serde(default)]
-    pub helper_error_code: ::std::option::Option<::std::string::String>,
+    pub exit_account: ::std::option::Option<ExitAccount>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    #[serde(default)]
+    pub helper_error_code: ::std::option::Option<HelperErrorCode>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>")]
     #[serde(default)]
@@ -10683,11 +10904,8 @@ pub struct OutcomeEvidence {
     #[serde(default)]
     pub package_activation: ::std::option::Option<PackageActivationReceipt>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    #[serde(
-        deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-    )]
     #[serde(default)]
-    pub stage: ::std::option::Option<::std::string::String>,
+    pub stage: ::std::option::Option<FailureStage>,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -13483,8 +13701,7 @@ pub struct RecipeJobEnding {
     )]
     #[serde(default)]
     pub diagnostic: ::std::option::Option<::std::string::String>,
-    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
-    pub stage: ::std::string::String,
+    pub stage: FailureStage,
 }
 #[derive(::serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -20501,6 +20718,9 @@ impl AgentEvidenceCode {
             Self::AgentEvidenceFailureDiagnosticsDropped => {
                 "agent_evidence.failure_diagnostics_dropped"
             }
+            Self::AgentEvidenceFailureExitAccountDropped => {
+                "agent_evidence.failure_exit_account_dropped"
+            }
             Self::AgentEvidenceFailureHelperErrorCodeDropped => {
                 "agent_evidence.failure_helper_error_code_dropped"
             }
@@ -20511,6 +20731,7 @@ impl AgentEvidenceCode {
                 "agent_evidence.failure_page_cache_dropped"
             }
             Self::AgentEvidenceFailureStageDropped => "agent_evidence.failure_stage_dropped",
+            Self::AgentEvidenceFailureRecoveryDropped => "agent_evidence.failure_recovery_dropped",
             Self::AgentEvidenceInventoryFabricDropped => "agent_evidence.inventory_fabric_dropped",
             Self::AgentEvidenceInventoryHostSettingsDropped => {
                 "agent_evidence.inventory_host_settings_dropped"
@@ -20574,6 +20795,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             AgentEvidenceFailureDiagnosticLineDropped,
             #[serde(rename = "agent_evidence.failure_diagnostics_dropped")]
             AgentEvidenceFailureDiagnosticsDropped,
+            #[serde(rename = "agent_evidence.failure_exit_account_dropped")]
+            AgentEvidenceFailureExitAccountDropped,
             #[serde(rename = "agent_evidence.failure_helper_error_code_dropped")]
             AgentEvidenceFailureHelperErrorCodeDropped,
             #[serde(rename = "agent_evidence.failure_helper_exit_code_dropped")]
@@ -20582,6 +20805,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             AgentEvidenceFailurePageCacheDropped,
             #[serde(rename = "agent_evidence.failure_stage_dropped")]
             AgentEvidenceFailureStageDropped,
+            #[serde(rename = "agent_evidence.failure_recovery_dropped")]
+            AgentEvidenceFailureRecoveryDropped,
             #[serde(rename = "agent_evidence.inventory_fabric_dropped")]
             AgentEvidenceInventoryFabricDropped,
             #[serde(rename = "agent_evidence.inventory_host_settings_dropped")]
@@ -20620,6 +20845,9 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             Raw::AgentEvidenceFailureDiagnosticsDropped => {
                 Self::AgentEvidenceFailureDiagnosticsDropped
             }
+            Raw::AgentEvidenceFailureExitAccountDropped => {
+                Self::AgentEvidenceFailureExitAccountDropped
+            }
             Raw::AgentEvidenceFailureHelperErrorCodeDropped => {
                 Self::AgentEvidenceFailureHelperErrorCodeDropped
             }
@@ -20628,6 +20856,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentEvidenceCode {
             }
             Raw::AgentEvidenceFailurePageCacheDropped => Self::AgentEvidenceFailurePageCacheDropped,
             Raw::AgentEvidenceFailureStageDropped => Self::AgentEvidenceFailureStageDropped,
+            Raw::AgentEvidenceFailureRecoveryDropped => Self::AgentEvidenceFailureRecoveryDropped,
             Raw::AgentEvidenceInventoryFabricDropped => Self::AgentEvidenceInventoryFabricDropped,
             Raw::AgentEvidenceInventoryHostSettingsDropped => {
                 Self::AgentEvidenceInventoryHostSettingsDropped
@@ -20839,13 +21068,13 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureResult {
             pub error_code: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(default)]
+            pub exit_account: ::std::option::Option<ExitAccount>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub failure_kind: ::std::option::Option<AgentFailureKind>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-            )]
             #[serde(default)]
-            pub helper_error_code: ::std::option::Option<::std::string::String>,
+            pub helper_error_code: ::std::option::Option<HelperErrorCode>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
@@ -20865,11 +21094,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureResult {
             #[serde(default)]
             pub reason: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-            )]
             #[serde(default)]
-            pub recovery: ::std::option::Option<::std::string::String>,
+            pub recovery: ::std::option::Option<FailureRecovery>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 4294967295>>>"
@@ -20877,11 +21103,8 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureResult {
             #[serde(default)]
             pub retry_after_seconds: ::std::option::Option<u32>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-            )]
             #[serde(default)]
-            pub stage: ::std::option::Option<::std::string::String>,
+            pub stage: ::std::option::Option<FailureStage>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<AgentFailureResultStatusRule, 0, {usize::MAX}>>>"
@@ -20907,6 +21130,7 @@ impl<'de> ::serde::Deserialize<'de> for AgentFailureResult {
             diagnostics: raw.diagnostics,
             dropped_evidence: raw.dropped_evidence,
             error_code: raw.error_code,
+            exit_account: raw.exit_account,
             failure_kind: raw.failure_kind,
             helper_error_code: raw.helper_error_code,
             helper_exit_code: raw.helper_exit_code,
@@ -25220,6 +25444,105 @@ impl<'de> ::serde::Deserialize<'de> for ExecuteContainerRuntimeRequestOperationA
         })
     }
 }
+impl<'de> ::serde::Deserialize<'de> for ExitAccount {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            pub cause: ExitCause,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
+            )]
+            #[serde(default)]
+            pub code: ::std::option::Option<u32>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(
+                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 1, 64>>>"
+            )]
+            #[serde(default)]
+            pub signal: ::std::option::Option<u32>,
+        }
+        let raw: Raw = crate::wire_check::object(deserializer)?;
+        Ok(Self {
+            cause: raw.cause,
+            code: raw.code,
+            signal: raw.signal,
+        })
+    }
+}
+impl ExitCause {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::OomKilled => "oom_killed",
+            Self::HostMemoryExhausted => "host_memory_exhausted",
+            Self::BadArguments => "bad_arguments",
+            Self::MissingFile => "missing_file",
+            Self::UnsupportedGpuArch => "unsupported_gpu_arch",
+            Self::ImageArchMismatch => "image_arch_mismatch",
+            Self::StartRefused => "start_refused",
+            Self::CrashedBySignal => "crashed_by_signal",
+            Self::PythonException => "python_exception",
+            Self::Unclassified => "unclassified",
+        }
+    }
+}
+impl ::std::ops::Deref for ExitCause {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl ::std::cmp::PartialEq<str> for ExitCause {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+impl ::std::cmp::PartialEq<&str> for ExitCause {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ExitCause {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "oom_killed")]
+            OomKilled,
+            #[serde(rename = "host_memory_exhausted")]
+            HostMemoryExhausted,
+            #[serde(rename = "bad_arguments")]
+            BadArguments,
+            #[serde(rename = "missing_file")]
+            MissingFile,
+            #[serde(rename = "unsupported_gpu_arch")]
+            UnsupportedGpuArch,
+            #[serde(rename = "image_arch_mismatch")]
+            ImageArchMismatch,
+            #[serde(rename = "start_refused")]
+            StartRefused,
+            #[serde(rename = "crashed_by_signal")]
+            CrashedBySignal,
+            #[serde(rename = "python_exception")]
+            PythonException,
+            #[serde(rename = "unclassified")]
+            Unclassified,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::OomKilled => Self::OomKilled,
+            Raw::HostMemoryExhausted => Self::HostMemoryExhausted,
+            Raw::BadArguments => Self::BadArguments,
+            Raw::MissingFile => Self::MissingFile,
+            Raw::UnsupportedGpuArch => Self::UnsupportedGpuArch,
+            Raw::ImageArchMismatch => Self::ImageArchMismatch,
+            Raw::StartRefused => Self::StartRefused,
+            Raw::CrashedBySignal => Self::CrashedBySignal,
+            Raw::PythonException => Self::PythonException,
+            Raw::Unclassified => Self::Unclassified,
+        })
+    }
+}
 impl<'de> ::serde::Deserialize<'de> for ExpiredRenewRequest {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(::serde::Deserialize)]
@@ -25476,6 +25799,9 @@ impl<'de> ::serde::Deserialize<'de> for FailureDiagnostics {
             pub collector_errors: ::std::vec::Vec<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(default)]
+            pub exit_account: ::std::option::Option<ExitAccount>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
             pub model_store_layout: ::std::option::Option<ModelStoreLayoutFault>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(default)]
@@ -25521,6 +25847,7 @@ impl<'de> ::serde::Deserialize<'de> for FailureDiagnostics {
             category: raw.category,
             collected_at: raw.collected_at,
             collector_errors: raw.collector_errors,
+            exit_account: raw.exit_account,
             model_store_layout: raw.model_store_layout,
             page_cache: raw.page_cache,
             phase: raw.phase,
@@ -25655,6 +25982,46 @@ impl<'de> ::serde::Deserialize<'de> for FailureProperty {
         Ok(Self {
             name: raw.name,
             value: raw.value,
+        })
+    }
+}
+impl FailureRecovery {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::InspectBeforeResume => "inspect-before-resume",
+            Self::RetryOrInspect => "retry-or-inspect",
+        }
+    }
+}
+impl ::std::ops::Deref for FailureRecovery {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl ::std::cmp::PartialEq<str> for FailureRecovery {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+impl ::std::cmp::PartialEq<&str> for FailureRecovery {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for FailureRecovery {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "inspect-before-resume")]
+            InspectBeforeResume,
+            #[serde(rename = "retry-or-inspect")]
+            RetryOrInspect,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::InspectBeforeResume => Self::InspectBeforeResume,
+            Raw::RetryOrInspect => Self::RetryOrInspect,
         })
     }
 }
@@ -27138,6 +27505,9 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperResponse {
             #[serde(default)]
             pub error_code: ::std::option::Option<HelperErrorCode>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
+            pub exit_account: ::std::option::Option<ExitAccount>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
             )]
@@ -27175,6 +27545,7 @@ impl<'de> ::serde::Deserialize<'de> for HostHelperResponse {
             container_labels: raw.container_labels,
             diagnostic: raw.diagnostic,
             error_code: raw.error_code,
+            exit_account: raw.exit_account,
             exit_code: raw.exit_code,
             installation_intent_nonce: raw.installation_intent_nonce,
             job_progress_at: raw.job_progress_at,
@@ -27364,6 +27735,9 @@ impl<'de> ::serde::Deserialize<'de> for HostOperationOutcome {
             #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
+            pub exit_account: ::std::option::Option<ExitAccount>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<i64, {-9223372036854775808}, 9223372036854775807>>>"
             )]
@@ -27379,6 +27753,7 @@ impl<'de> ::serde::Deserialize<'de> for HostOperationOutcome {
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
+            exit_account: raw.exit_account,
             exit_code: raw.exit_code,
             process_logs: raw.process_logs,
             schema_version: raw.schema_version,
@@ -31893,9 +32268,8 @@ impl<'de> ::serde::Deserialize<'de> for OperationMemberProgress {
             )]
             #[serde(default)]
             pub smoothed_bytes_per_second: ::std::option::Option<f64>,
-            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 32>>")]
             #[serde(default = "default_operation_member_progress_state")]
-            pub state: ::std::string::String,
+            pub state: OperationMemberState,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
@@ -31971,6 +32345,86 @@ impl<'de> ::serde::Deserialize<'de> for OperationMemberProgressActivity {
             Raw::Active => Self::Active,
             Raw::Waiting => Self::Waiting,
             Raw::PossiblyStalled => Self::PossiblyStalled,
+        })
+    }
+}
+impl OperationMemberState {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::Observing => "observing",
+            Self::Backoff => "backoff",
+            Self::Accepted => "accepted",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Superseded => "superseded",
+            Self::Uncertain => "uncertain",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+impl ::std::ops::Deref for OperationMemberState {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl ::std::cmp::PartialEq<str> for OperationMemberState {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+impl ::std::cmp::PartialEq<&str> for OperationMemberState {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for OperationMemberState {
+    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(::serde::Deserialize)]
+        enum Raw {
+            #[serde(rename = "queued")]
+            Queued,
+            #[serde(rename = "pending")]
+            Pending,
+            #[serde(rename = "running")]
+            Running,
+            #[serde(rename = "observing")]
+            Observing,
+            #[serde(rename = "backoff")]
+            Backoff,
+            #[serde(rename = "accepted")]
+            Accepted,
+            #[serde(rename = "succeeded")]
+            Succeeded,
+            #[serde(rename = "failed")]
+            Failed,
+            #[serde(rename = "cancelled")]
+            Cancelled,
+            #[serde(rename = "superseded")]
+            Superseded,
+            #[serde(rename = "uncertain")]
+            Uncertain,
+            #[serde(rename = "unknown")]
+            Unknown,
+        }
+        let raw: Raw = crate::wire_check::word(deserializer)?;
+        Ok(match raw {
+            Raw::Queued => Self::Queued,
+            Raw::Pending => Self::Pending,
+            Raw::Running => Self::Running,
+            Raw::Observing => Self::Observing,
+            Raw::Backoff => Self::Backoff,
+            Raw::Accepted => Self::Accepted,
+            Raw::Succeeded => Self::Succeeded,
+            Raw::Failed => Self::Failed,
+            Raw::Cancelled => Self::Cancelled,
+            Raw::Superseded => Self::Superseded,
+            Raw::Uncertain => Self::Uncertain,
+            Raw::Unknown => Self::Unknown,
         })
     }
 }
@@ -32518,11 +32972,11 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeEvidence {
             #[serde(default)]
             pub diagnostics: ::std::option::Option<FailureDiagnostics>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-            )]
             #[serde(default)]
-            pub helper_error_code: ::std::option::Option<::std::string::String>,
+            pub exit_account: ::std::option::Option<ExitAccount>,
+            #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+            #[serde(default)]
+            pub helper_error_code: ::std::option::Option<HelperErrorCode>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<u32, 0, 255>>>"
@@ -32533,16 +32987,14 @@ impl<'de> ::serde::Deserialize<'de> for OutcomeEvidence {
             #[serde(default)]
             pub package_activation: ::std::option::Option<PackageActivationReceipt>,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-            #[serde(
-                deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Text<wire::AnyText, 1, 128>>>"
-            )]
             #[serde(default)]
-            pub stage: ::std::option::Option<::std::string::String>,
+            pub stage: ::std::option::Option<FailureStage>,
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
             diagnostic: raw.diagnostic,
             diagnostics: raw.diagnostics,
+            exit_account: raw.exit_account,
             helper_error_code: raw.helper_error_code,
             helper_exit_code: raw.helper_exit_code,
             package_activation: raw.package_activation,
@@ -35695,8 +36147,7 @@ impl<'de> ::serde::Deserialize<'de> for RecipeJobEnding {
             )]
             #[serde(default)]
             pub diagnostic: ::std::option::Option<::std::string::String>,
-            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 128>>")]
-            pub stage: ::std::string::String,
+            pub stage: FailureStage,
         }
         let raw: Raw = crate::wire_check::object(deserializer)?;
         Ok(Self {
@@ -43366,7 +43817,7 @@ pub(crate) fn default_nas_step_ca_controller_files_root_private_key() -> ::std::
 pub(crate) fn default_operation_member_progress_completed_bytes() -> Integer {
     wire::default_value("0")
 }
-pub(crate) fn default_operation_member_progress_state() -> ::std::string::String {
+pub(crate) fn default_operation_member_progress_state() -> OperationMemberState {
     wire::default_value("\"running\"")
 }
 pub(crate) fn default_operation_progress_completed_bytes() -> Integer {

@@ -140,6 +140,11 @@ fn exited_runtime_diagnostics_survive_the_framed_helper_response() {
             ))),
             capture_error: None,
             exit_summary: "exit_code=1 exit_cause=unclassified".to_owned(),
+            exit_account: vonk_agent_protocol::generated::ExitAccount {
+                cause: vonk_agent_protocol::generated::ExitCause::Unclassified,
+                code: Some(1),
+                signal: None,
+            },
         },
     );
     super::reject(&mut server, &rejection);
@@ -156,12 +161,19 @@ fn exited_runtime_diagnostics_survive_the_framed_helper_response() {
         response.diagnostic.as_deref(),
         Some("exit_code=1 exit_cause=unclassified")
     );
+    let account = response.exit_account.expect("typed exit account");
+    assert_eq!(
+        account.cause,
+        vonk_agent_protocol::generated::ExitCause::Unclassified
+    );
+    assert_eq!(account.code, Some(1));
 }
 
 #[test]
 fn rejection_response_contains_only_stable_diagnostics() {
     let response = HelperResponse {
         diagnostic: None,
+        exit_account: None,
         process_logs: None,
         container_labels: None,
         installation_intent_nonce: None,
@@ -184,6 +196,7 @@ fn rejection_response_contains_only_stable_diagnostics() {
 fn success_response_omits_unused_optional_fields() {
     let response = HelperResponse {
         diagnostic: None,
+        exit_account: None,
         process_logs: None,
         container_labels: None,
         installation_intent_nonce: None,
