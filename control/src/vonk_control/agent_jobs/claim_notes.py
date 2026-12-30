@@ -8,12 +8,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.contracts import AgentClaim
 from vonk_agent_protocol.identifiers import is_digest
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason, WaitReason
-from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.state_machines import CertificateRecordState
 from vonk_control import agent_operation_states
 from vonk_control.agent_jobs.contracts import (
@@ -105,21 +103,15 @@ def claim_next_operation(
     deadline = self._monotonic() + wait_seconds
     with self._available:
         while True:
-            try:
-                claim = self._claim_once(
-                    node_id,
-                    certificate_serial,
-                    running,
-                    preflight_fingerprint,
-                    hostname,
-                    source,
-                    claim_fence,
-                )
-            except StaleDataError as error:
-                raise UnknownOutcomeError(
-                    "claim target changed concurrently; retry",
-                    reason=WaitReason.SCOPE_CHANGED,
-                ) from error
+            claim = self._claim_once(
+                node_id,
+                certificate_serial,
+                running,
+                preflight_fingerprint,
+                hostname,
+                source,
+                claim_fence,
+            )
             if claim is not None:
                 return claim
             remaining = deadline - self._monotonic()

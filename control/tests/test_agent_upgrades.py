@@ -8,6 +8,7 @@ import httpx2
 import pytest
 from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentUpgradeResult
 from vonk_agent_protocol.claims import AGENT_PROTOCOL_VERSION, AgentRuntimeIdentity
@@ -20,7 +21,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     OutcomeKind,
     WaitReason,
 )
-from vonk_agent_protocol.outcome import OutcomeUnknown, UnknownOutcomeError
+from vonk_agent_protocol.outcome import OutcomeUnknown
 from vonk_agent_protocol.package_source import AgentPackageSource
 from vonk_agent_protocol.package_upgrade import PackageActivationOutcome
 from vonk_agent_protocol.recipe_operations import RecipeStopResult
@@ -1798,7 +1799,7 @@ def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
     listener, bumped = _bump_job_version_on_flush(job.id, times=1)
     event.listen(sessions.class_, "before_flush", listener)
     try:
-        with pytest.raises(UnknownOutcomeError) as caught:
+        with pytest.raises(StaleDataError):
             operations.claim(
                 NODE_A,
                 "serial-a",
@@ -1817,5 +1818,4 @@ def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
             )
     finally:
         event.remove(sessions.class_, "before_flush", listener)
-    assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
     assert len(bumped) == 1
