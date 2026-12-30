@@ -6,8 +6,9 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation as OperationKind
 from vonk_agent_protocol.lifecycle_vocabulary import (
@@ -18,6 +19,7 @@ from vonk_agent_protocol.reason_codes.runtime import RuntimePreflightCode
 from vonk_agent_protocol.runtime_preflight import RuntimePreflightResult
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_jobs.retry import abandon_idempotent_job_in_session
+from vonk_control.conditional_update import conditional_update
 from vonk_control.failures.classification import is_security_failure
 from vonk_control.inventory.items import inventory_items
 from vonk_control.lifecycle.job import JobAdapter
@@ -119,7 +121,7 @@ class LifecyclePreflight:
         due: list[datetime] = []
         with self._sessions.begin() as session:
             for node_id, source_build in sorted(nodes.items()):
-                node = session.get(AgentNode, node_id, with_for_update=True)
+                node = session.get(AgentNode, node_id)
                 if node is None:
                     return checkpoint, RuntimePreflightCode.NODE_MISSING
                 if node.revoked_at is not None:
@@ -298,6 +300,23 @@ class LifecyclePreflight:
                     checkpoint.last_failure_detail = "; ".join(
                         item.detail for item in blockers
                     )[:512]
+                node_ok = conditional_update(
+                    session,
+                    update(AgentNode)
+                    .where(
+                        AgentNode.node_id == node_id,
+                        AgentNode.state == node.state,
+                        AgentNode.revoked_at.is_(None),
+                    )
+                    .values(state=AgentNode.state),
+                )
+                if not node_ok:
+                    refreshed = session.get(AgentNode, node_id, populate_existing=True)
+                    if refreshed is None:
+                        return checkpoint, RuntimePreflightCode.NODE_MISSING
+                    if refreshed.revoked_at is not None:
+                        return checkpoint, RuntimePreflightCode.NODE_REVOKED
+                    raise StaleDataError(f"agent node {node_id} changed concurrently")
                 attempt += 1
                 checkpoint.attempts[node_id] = attempt
                 payload = request.model_dump(mode="json")

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.contracts import (
@@ -57,6 +58,7 @@ from vonk_control.agent_operation_facts import (
 from vonk_control.agent_operation_facts import aware as _aware
 from vonk_control.agent_outcome import stored_report
 from vonk_control.auth import AgentSource
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.agent_operation import AgentOperationAdapter
 from vonk_control.lifecycle.types import CancelRequested, LeaseLapsed, Outcome, Reported
@@ -197,12 +199,44 @@ def record_late_result(
                 management_observed_at=_aware(now),
             )
         parent = session.get(Job, parent_job_id)
-        operation = session.get(StoredOperation, operation_id, with_for_update=True)
+        operation = session.get(StoredOperation, operation_id, populate_existing=True)
         attempt = session.scalar(
             select(AgentOperationAttempt)
             .where(AgentOperationAttempt.fence == message.fence)
-            .with_for_update(of=AgentOperationAttempt)
+            .execution_options(populate_existing=True)
         )
+        if operation is not None and attempt is not None:
+            op_ok = conditional_update(
+                session,
+                update(StoredOperation)
+                .where(
+                    StoredOperation.id == operation.id,
+                    StoredOperation.state == operation.state,
+                    StoredOperation.current_attempt == operation.current_attempt,
+                    StoredOperation.authority_revision == operation.authority_revision,
+                )
+                .values(state=StoredOperation.state),
+            )
+            attempt_ok = op_ok and conditional_update(
+                session,
+                update(AgentOperationAttempt)
+                .where(
+                    AgentOperationAttempt.id == attempt.id,
+                    AgentOperationAttempt.operation_id == operation.id,
+                    AgentOperationAttempt.attempt == attempt.attempt,
+                    AgentOperationAttempt.fence == message.fence,
+                    AgentOperationAttempt.state == attempt.state,
+                )
+                .values(state=AgentOperationAttempt.state),
+            )
+            if not attempt_ok:
+                raise StaleDataError("agent operation or attempt changed concurrently")
+            operation = session.get(
+                StoredOperation, operation_id, populate_existing=True
+            )
+            attempt = session.get(
+                AgentOperationAttempt, attempt.id, populate_existing=True
+            )
         if (
             parent is None
             or operation is None

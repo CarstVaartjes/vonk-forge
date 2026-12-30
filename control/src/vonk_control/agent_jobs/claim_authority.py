@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentFailureResult, AgentOperation
@@ -29,6 +29,7 @@ from vonk_control.agent_jobs.contracts import _TERMINAL_PARENT_STATES
 from vonk_control.agent_jobs.endings import end_unobserved_order
 from vonk_control.agent_jobs.evidence import _failure_result
 from vonk_control.agent_jobs.predicates import _claim_refusal_reason
+from vonk_control.agent_jobs.reconciler_writes import guard_operation
 from vonk_control.agent_jobs.retry import (
     _retry_authorized_for_current_attempt,
     schedule_agent_upgrade_retry,
@@ -45,6 +46,7 @@ from vonk_control.agent_operation_facts import (
 )
 from vonk_control.agent_upgrades.package_activation import matches_receipt
 from vonk_control.cancelled_runtime import cancellation_stop_current
+from vonk_control.conditional_update import conditional_update
 from vonk_control.gpu.health import gpu_health_reason
 from vonk_control.inventory.repository import (
     INVENTORY_MAX_AGE_SECONDS,
@@ -151,7 +153,6 @@ def _reconcile_agent_upgrade(
             StoredOperation.state.in_(agent_operation_states.LIVE),
         )
         .order_by(StoredOperation.created_at, StoredOperation.id)
-        .with_for_update(of=StoredOperation)
         .execution_options(populate_existing=True)
         .limit(1)
     )
@@ -161,11 +162,18 @@ def _reconcile_agent_upgrade(
         return
     payload = column_value(operation, "payload")
     if not isinstance(payload, AgentUpgradePayload):
+        attempt = AgentOperationAdapter.attempt_of(session, operation)
+        if not guard_operation(session, operation, attempt):
+            return
+        operation = session.get(StoredOperation, operation.id, populate_existing=True)
+        if operation is None or operation.state not in agent_operation_states.LIVE:
+            return
+        attempt = AgentOperationAdapter.attempt_of(session, operation)
         end_unobserved_order(
             self,
             session,
             operation,
-            AgentOperationAdapter.attempt_of(session, operation),
+            attempt,
             session.get(Job, operation.parent_job_id),
             now,
             reason=WaitReason.JOB_STATE_UNCERTAIN,
@@ -181,13 +189,32 @@ def _reconcile_agent_upgrade(
         ):
             return
         current = session.scalar(
-            select(AgentOperationAttempt).where(
+            select(AgentOperationAttempt)
+            .where(
                 AgentOperationAttempt.operation_id == operation.id,
                 AgentOperationAttempt.attempt == operation.current_attempt,
             )
+            .execution_options(populate_existing=True)
         )
         # The same terminal receipt is reported until the next install.
         # It must not revoke an operator-authorized retry of that outcome.
+        if (
+            _retry_authorized_for_current_attempt(operation)
+            and current is not None
+            and column_is_document(current, "result")
+            and column_field(current, "result", "package_activation") == receipt
+        ):
+            return
+        if not guard_operation(session, operation, current):
+            return
+        operation = session.get(StoredOperation, operation.id, populate_existing=True)
+        if operation is None or operation.state not in agent_operation_states.LIVE:
+            return
+        current = (
+            session.get(AgentOperationAttempt, current.id, populate_existing=True)
+            if current is not None
+            else None
+        )
         if (
             _retry_authorized_for_current_attempt(operation)
             and current is not None
@@ -237,10 +264,22 @@ def _reconcile_agent_upgrade(
             AgentOperationAttempt.operation_id == operation.id,
             AgentOperationAttempt.attempt == operation.current_attempt,
         )
-        .with_for_update(of=AgentOperationAttempt)
+        .execution_options(populate_existing=True)
     )
     if (
         attempt is None
+        or attempt.state not in agent_operation_states.ATTEMPT_REPORTABLE
+    ):
+        return
+    if not guard_operation(session, operation, attempt):
+        return
+    operation = session.get(StoredOperation, operation.id, populate_existing=True)
+    attempt = session.get(AgentOperationAttempt, attempt.id, populate_existing=True)
+    if (
+        operation is None
+        or attempt is None
+        or operation.state not in agent_operation_states.LIVE
+        or operation.current_attempt != attempt.attempt
         or attempt.state not in agent_operation_states.ATTEMPT_REPORTABLE
     ):
         return
@@ -334,7 +373,29 @@ def _claim_has_authority(
     current_operation = session.scalar(
         select(StoredOperation)
         .where(StoredOperation.id == operation.id)
-        .with_for_update(of=StoredOperation)
+        .execution_options(populate_existing=True)
+    )
+    if current_operation is None:
+        return False
+    unchanged = conditional_update(
+        session,
+        update(StoredOperation)
+        .where(
+            StoredOperation.id == current_operation.id,
+            StoredOperation.state == current_operation.state,
+            StoredOperation.current_attempt == current_operation.current_attempt,
+            StoredOperation.authority_revision == current_operation.authority_revision,
+            StoredOperation.workload_intent_ordinal.is_(None)
+            if current_operation.workload_intent_ordinal is None
+            else StoredOperation.workload_intent_ordinal
+            == current_operation.workload_intent_ordinal,
+        )
+        .values(state=StoredOperation.state),
+    )
+    if not unchanged:
+        return False
+    current_operation = session.get(
+        StoredOperation, operation.id, populate_existing=True
     )
     if current_operation is None:
         return False

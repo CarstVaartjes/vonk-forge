@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel
-from sqlalchemy import Boolean, and_, or_, select
+from pydantic import BaseModel, TypeAdapter
+from sqlalchemy import Boolean, and_, or_, select, update
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.functions import FunctionElement
 
@@ -31,6 +32,7 @@ from vonk_control.agent_operation_facts import aware as _aware
 from vonk_control.agent_operation_facts import (
     operation_start_deadline as _operation_start_deadline,
 )
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs.agent_contract import ClaimFacts
 from vonk_control.jobs.documents import RecipeStartParent
 from vonk_control.logging import redact_text
@@ -40,6 +42,8 @@ from vonk_control.models.operations import AgentOperation as StoredOperation
 from vonk_control.models.operations import AgentOperationAttempt
 from vonk_control.own_cleanup import CLEANUP_KINDS
 from vonk_control.stored.rows import read_row_column
+
+_JSON_OBJECT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 def _refusal_reason(prefix: str, check: str, **facts: object) -> str:
@@ -425,16 +429,41 @@ def _anchor_start_budget(
             StoredOperation.kind == AgentOperation.RECIPE_START.value,
             StoredOperation.current_attempt == 0,
         )
-        .with_for_update(of=StoredOperation)
+        .order_by(StoredOperation.id)
+        .execution_options(populate_existing=True)
     ):
         queued = read_row_column(sibling, "payload")
         if not isinstance(queued, RecipeStartPayload) or queued.start_deadline is None:
             continue
         document = rebound(queued)
-        sibling.payload = json.loads(canonical_message(document))
-        sibling.payload_digest = hashlib.sha256(
+        new_payload = _JSON_OBJECT.validate_json(canonical_message(document))
+        new_digest = hashlib.sha256(
             canonical_payload(AgentOperation(sibling.kind), document)
         ).hexdigest()
+        updated_sibling = conditional_update(
+            session,
+            update(StoredOperation)
+            .where(
+                StoredOperation.id == sibling.id,
+                StoredOperation.parent_job_id == job.id,
+                StoredOperation.kind == AgentOperation.RECIPE_START.value,
+                StoredOperation.current_attempt == 0,
+                StoredOperation.payload_digest == sibling.payload_digest,
+            )
+            .values(payload=new_payload, payload_digest=new_digest),
+        )
+        if not updated_sibling:
+            refreshed = session.get(StoredOperation, sibling.id, populate_existing=True)
+            if (
+                sibling.id == operation.id
+                or refreshed is None
+                or refreshed.current_attempt == 0
+            ):
+                raise StaleDataError(
+                    f"start operation {sibling.id} changed while anchoring budget"
+                )
+            continue
+        session.refresh(sibling)
     updated = parent.model_copy(
         update={
             "start_anchored_at": _aware(now),

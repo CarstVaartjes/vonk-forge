@@ -11,6 +11,8 @@ from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import ValidationError
+from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
 
 from vonk_agent_protocol.distribution import DistributionAssignment
 from vonk_agent_protocol.http_failure import TransientReason
@@ -33,6 +35,8 @@ from vonk_control.agent_api.common import (
     _served_from_edge,
     _sha256_path,
 )
+from vonk_control.agent_jobs.reconciler_writes import is_reconciler_conflict
+from vonk_control.conditional_update import conditional_update
 from vonk_control.distribution.types import DistributionError, DistributionUnknown
 from vonk_control.download_contract import download_responses, upload_request_body
 from vonk_control.enrollment.responses import _now
@@ -254,20 +258,35 @@ def install_artifacts_routes(
             )
 
             def adopt_image() -> None:
-                with required.sessions.begin() as session:
-                    build = session.get(RecipeBuild, build_id, with_for_update=True)
-                    if (
-                        build is None
-                        or build.builder_node_id != identity.node_id
-                        or build.state != RecipeBuildState.BUILDING
-                    ):
-                        raise HTTPException(
-                            status_code=409, detail="recipe build authority changed"
+                try:
+                    with required.sessions.begin() as session:
+                        updated = conditional_update(
+                            session,
+                            update(RecipeBuild)
+                            .where(
+                                RecipeBuild.id == build_id,
+                                RecipeBuild.builder_node_id == identity.node_id,
+                                RecipeBuild.state == RecipeBuildState.BUILDING,
+                            )
+                            .values(
+                                image_digest=headers.image_digest,
+                                oci_layout_sha256=headers.layout_sha256,
+                                image_bytes=headers.image_bytes,
+                                updated_at=_now(required.clock()),
+                            ),
                         )
-                    build.image_digest = headers.image_digest
-                    build.oci_layout_sha256 = headers.layout_sha256
-                    build.image_bytes = headers.image_bytes
-                    build.updated_at = _now(required.clock())
+                        if not updated:
+                            raise HTTPException(
+                                status_code=409,
+                                detail="recipe build authority changed",
+                            )
+                except OperationalError as error:
+                    if is_reconciler_conflict(error):
+                        raise UnknownOutcomeError(
+                            "recipe build is contended; retry image upload",
+                            reason=WaitReason.SCOPE_CHANGED,
+                        ) from None
+                    raise
 
             await asyncio.to_thread(adopt_image)
         except PermissionError:

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.claims import AGENT_PROTOCOL_VERSION, AgentRuntimeIdentity
@@ -104,7 +104,6 @@ def _active(
     operation = session.scalar(
         select(StoredOperation)
         .where(StoredOperation.id == operation_id)
-        .with_for_update(of=StoredOperation)
         .execution_options(populate_existing=True)
     )
     if (
@@ -164,7 +163,6 @@ def _active(
             AgentOperationAttempt.fence == token,
             AgentOperationAttempt.operation_id == operation.id,
         )
-        .with_for_update(of=AgentOperationAttempt)
         .execution_options(populate_existing=True)
     )
     if (
@@ -182,6 +180,69 @@ def _active(
                 # open.  The lease still decides when another owner may take
                 # over, so this restores a healthy executor without opening
                 # the fence to anyone else.
+                and _lapsed_renewal_allowed(operation, attempt, now)
+            )
+        )
+    ):
+        raise StaleAgentFence(
+            "agent operation lease, certificate, or fence is stale",
+            reason=SecurityRefusalReason.STALE_FENCE,
+        )
+    # Cond-update guards run under the caller's own lock_timeout budget
+    # (``_finish`` sets DATABASE_WAIT_BUDGETS.lock_timeout_ms) so a heartbeat
+    # never turns a brief lock wait into a false 409 StaleAgentFence.
+    expected_op_intent = operation.workload_intent_ordinal
+    op_guarded = session.execute(
+        update(StoredOperation)
+        .where(
+            StoredOperation.id == operation.id,
+            StoredOperation.state == LifecycleState.RUNNING,
+            StoredOperation.current_attempt == attempt.attempt,
+            StoredOperation.authority_revision == parent.authority_revision,
+            StoredOperation.workload_intent_ordinal.is_(None)
+            if expected_op_intent is None
+            else StoredOperation.workload_intent_ordinal == expected_op_intent,
+        )
+        .values(state=StoredOperation.state)
+        .execution_options(synchronize_session=False)
+    )
+    attempt_guarded = (
+        session.execute(
+            update(AgentOperationAttempt)
+            .where(
+                AgentOperationAttempt.id == attempt.id,
+                AgentOperationAttempt.operation_id == operation.id,
+                AgentOperationAttempt.attempt == attempt.attempt,
+                AgentOperationAttempt.fence == token,
+                AgentOperationAttempt.state == LifecycleState.RUNNING,
+            )
+            .values(state=AgentOperationAttempt.state)
+            .execution_options(synchronize_session=False)
+        )
+        if getattr(op_guarded, "rowcount", 0) == 1
+        else None
+    )
+    if (
+        getattr(op_guarded, "rowcount", 0) != 1
+        or attempt_guarded is None
+        or getattr(attempt_guarded, "rowcount", 0) != 1
+    ):
+        raise StaleAgentFence(
+            "agent operation lease, certificate, or fence is stale",
+            reason=SecurityRefusalReason.STALE_FENCE,
+        )
+    operation = session.get(StoredOperation, operation.id, populate_existing=True)
+    attempt = session.get(AgentOperationAttempt, attempt.id, populate_existing=True)
+    if (
+        operation is None
+        or attempt is None
+        or operation.state != LifecycleState.RUNNING
+        or operation.current_attempt != attempt.attempt
+        or attempt.state != LifecycleState.RUNNING
+        or (
+            _aware(attempt.lease_deadline) <= _aware(now)
+            and not (
+                allow_lapsed_renewal
                 and _lapsed_renewal_allowed(operation, attempt, now)
             )
         )
