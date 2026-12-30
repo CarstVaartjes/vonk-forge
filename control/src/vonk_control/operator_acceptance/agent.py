@@ -314,7 +314,7 @@ def resolve_agent_receipt(
                     .where(
                         AgentOperation.node_id == identity.node_id,
                         AgentOperation.kind == OperationKind.AGENT_UPGRADE,
-                        AgentOperation.payload["rollback"]["attempt_nonce"].as_string()
+                        AgentOperation.rollback_attempt_nonce
                         == body.receipt.attempt_nonce,
                     )
                     .limit(2)

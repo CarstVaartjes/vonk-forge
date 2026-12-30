@@ -1,7 +1,5 @@
 """Producer/store/restart/provider-observer recovery under exact CA identity."""
 
-import json
-
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -134,9 +132,8 @@ def test_rotation_sql_failure_keeps_source_active_and_adopts_exact_result(
         assert session.get(AgentCertificateRotation, NODE_ID) is None
         accepted = session.get(AgentCertificate, recovered.serial)
         assert accepted is not None
-        binding = CertificateIssuanceBinding.model_validate_json(
-            json.dumps(accepted.provider_request)
-        )
+        binding = accepted.provider_request
+        assert isinstance(binding, CertificateIssuanceBinding)
     restarted = EnrollmentService(sessions, provider, clock=clock)
     issued = restarted.renew(NODE_ID, source.serial, rotation_csr)
     assert isinstance(issued, IssuedCertificate)

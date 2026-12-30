@@ -36,7 +36,10 @@ from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.gateway import GatewayVoice
 from vonk_control.models.jobs import Job
-from vonk_control.models.operations import ArtifactDistributionAssignment
+from vonk_control.models.operations import (
+    AgentOperation,
+    ArtifactDistributionAssignment,
+)
 from vonk_control.models.routes import RoutePublicationOwner
 from vonk_control.models.telemetry import (
     NodeInventoryResourceSnapshot,
@@ -381,6 +384,133 @@ def test_postgres_reconciliation_adds_derived_job_columns_for_existing_rows(
         "ix_jobs_plan_digest",
         "ix_jobs_cancellation_request_id",
     } <= indexes
+    with postgres_engine.begin() as connection:
+        verify_schema_is_current(connection)  # a second startup changes nothing
+    _assert_current_schema(postgres_engine)
+
+
+def test_postgres_reconciliation_adds_derived_result_and_operation_columns(
+    postgres_engine,
+) -> None:
+    """Startup adds Job.result and AgentOperation.payload derived columns/indexes."""
+
+    _upgrade(postgres_engine.url.render_as_string(hide_password=False))
+    with postgres_engine.begin() as connection:
+        connection.exec_driver_sql(
+            "ALTER TABLE jobs "
+            "DROP COLUMN result_child_operation_id, "
+            "DROP COLUMN result_profile_application_id, "
+            "DROP COLUMN result_cancel_request_id, "
+            "DROP COLUMN result_recovery, "
+            "DROP COLUMN awaited_inventory_node_id, "
+            "DROP COLUMN result_observation_deadline_at, "
+            "DROP COLUMN result_recovery_deadline_at, "
+            "DROP COLUMN result_total_bytes_known, "
+            "DROP COLUMN result_total_bytes, "
+            "DROP COLUMN result_completed_bytes, "
+            "DROP COLUMN result_cancellation"
+        )
+        connection.exec_driver_sql(
+            "ALTER TABLE agent_operations "
+            "DROP COLUMN run_id, "
+            "DROP COLUMN installation_id, "
+            "DROP COLUMN run_generation, "
+            "DROP COLUMN build_id, "
+            "DROP COLUMN rollback_attempt_nonce"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO jobs (id, request_id, kind, state, actor, "
+            "authority_revision, targets, payload_digest, payload, result, "
+            "created_at, updated_at, version, current_attempt) VALUES "
+            "('res-job', 'res-req', 'recipe.start', 'observing', 'a', 'r', "
+            "'[]', "
+            "'0000000000000000000000000000000000000000000000000000000000000000', "
+            "CAST('{}' AS json), "
+            'CAST(\'{"child_operation_id": "child-1", '
+            '"profile_application_id": "app-1", '
+            '"cancel_request_id": "cancel-res-1", '
+            '"recovery": {"attempt": 1}, '
+            '"awaited_inventory": {"node_id": "spk-1"}, '
+            '"observation_deadline_at": "2026-01-01T00:00:00Z", '
+            '"recovery_deadline_at": "2026-01-02T00:00:00Z", '
+            '"total_bytes_known": true, '
+            '"total_bytes": 0, '
+            '"completed_bytes": 5, '
+            '"cancellation": {"state": "pending"}}\' AS json), '
+            "now(), now(), 1, 0)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO agent_nodes (node_id, workload_intent_ordinal, state) "
+            "VALUES ('spk-1', 0, 'active')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO agent_operations (id, parent_job_id, node_id, kind, "
+            "payload_digest, payload, authority_revision, state, "
+            "current_attempt, observe_count, created_at, updated_at) VALUES "
+            "('op-1', 'res-job', 'spk-1', 'recipe.start', "
+            "'0000000000000000000000000000000000000000000000000000000000000000', "
+            'CAST(\'{"run_id": "run-1", '
+            '"installation_id": "inst-1", '
+            '"run_generation": 3, '
+            '"build_id": "bld-1", '
+            '"rollback": {"attempt_nonce": "nonce-1"}}\' AS json), '
+            "'r', 'queued', 0, 0, now(), now())"
+        )
+    with postgres_engine.begin() as connection:
+        verify_schema_is_current(connection)
+    with Session(postgres_engine) as session:
+        job_row = session.execute(
+            select(
+                Job.result_child_operation_id,
+                Job.result_profile_application_id,
+                Job.result_cancel_request_id,
+                Job.result_recovery,
+                Job.awaited_inventory_node_id,
+                Job.result_observation_deadline_at,
+                Job.result_recovery_deadline_at,
+                Job.result_total_bytes_known,
+                Job.result_total_bytes,
+                Job.result_completed_bytes,
+                Job.result_cancellation,
+            ).where(Job.id == "res-job")
+        ).one()
+        op_row = session.execute(
+            select(
+                AgentOperation.run_id,
+                AgentOperation.installation_id,
+                AgentOperation.run_generation,
+                AgentOperation.build_id,
+                AgentOperation.rollback_attempt_nonce,
+            ).where(AgentOperation.id == "op-1")
+        ).one()
+    assert tuple(job_row[:3]) == ("child-1", "app-1", "cancel-res-1")
+    assert job_row[3] is not None
+    assert tuple(job_row[4:10]) == (
+        "spk-1",
+        "2026-01-01T00:00:00+00:00",
+        "2026-01-02T00:00:00+00:00",
+        "true",
+        "0",
+        "5",
+    )
+    assert job_row[10] is not None
+    assert tuple(op_row) == ("run-1", "inst-1", "3", "bld-1", "nonce-1")
+    with postgres_engine.connect() as connection:
+        job_indexes = set(
+            connection.exec_driver_sql(
+                "SELECT indexname FROM pg_indexes WHERE tablename = 'jobs'"
+            ).scalars()
+        )
+        op_indexes = set(
+            connection.exec_driver_sql(
+                "SELECT indexname FROM pg_indexes WHERE tablename = 'agent_operations'"
+            ).scalars()
+        )
+    assert "ix_jobs_result_cancel_request_id" in job_indexes
+    assert {
+        "ix_agent_operations_run_id",
+        "ix_agent_operations_installation_id",
+    } <= op_indexes
     with postgres_engine.begin() as connection:
         verify_schema_is_current(connection)  # a second startup changes nothing
     _assert_current_schema(postgres_engine)

@@ -28,7 +28,10 @@ from vonk_agent_protocol.reason_codes.profiles import ProfileReasonCode
 from vonk_agent_protocol.recipe_operations import RecipeStopResult
 from vonk_agent_protocol.state_machines import ReservationState, RunState
 from vonk_control.agent_jobs.service import AgentJobService
-from vonk_control.artifact_jobs.evidence import read_result_evidence
+from vonk_control.artifact_jobs.evidence import (
+    ArtifactJobResultEvidence,
+    read_result_evidence,
+)
 from vonk_control.auth import Actor
 from vonk_control.cluster_mappings import ClusterMappingService
 from vonk_control.fleet_profile_contract.applications import FleetProfileChildOperation
@@ -135,13 +138,13 @@ def test_latest_profile_queues_exact_physical_stop_for_uncertain_job_run(
         source_operation.current_attempt = 1
         artifact_row.state = "failed"
         artifact_row.status_reason = WaitReason.JOB_STOP_UNCONFIRMED
-        artifact_row.result_evidence = {
-            "failure_kind": "cancellation-stop-uncertain",
-            "recoverable": True,
-            "active_scope_may_remain": True,
-            "elapsed_milliseconds": 10,
-            "peak_memory_bytes": None,
-        }
+        artifact_row.result_evidence = ArtifactJobResultEvidence(
+            failure_kind="cancellation-stop-uncertain",
+            recoverable=True,
+            active_scope_may_remain=True,
+            elapsed_milliseconds=10,
+            peak_memory_bytes=None,
+        )
 
     run_switch = RunSwitchOperationService(
         sessions,

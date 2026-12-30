@@ -730,10 +730,10 @@ class FleetEventRecorder:
                 reserved_memory_bytes=value.reserved_memory_bytes,
                 observed_memory_bytes=value.observed_memory_bytes,
                 failure_diagnostics=(
-                    FailureDiagnostics.model_validate_json(
-                        json.dumps(value.observation_failure_diagnostics)
+                    value.observation_failure_diagnostics
+                    if isinstance(
+                        value.observation_failure_diagnostics, FailureDiagnostics
                     )
-                    if value.observation_failure_diagnostics
                     else None
                 ),
             )

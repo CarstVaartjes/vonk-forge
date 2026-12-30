@@ -284,6 +284,7 @@ def test_cache_recovery_replans_an_actually_missing_build_archive(
             )
         )
         assert snapshot is not None
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         if session.get(RecipeSourceBundle, build.source_bundle_sha256) is None:
             session.add(

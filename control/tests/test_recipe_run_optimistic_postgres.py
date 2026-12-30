@@ -339,6 +339,7 @@ def test_deadline_contention_is_visible_wait_and_heals_next_tick(
     worker = RecipeOperationWorker(
         routes.sessions, routes, clock=lambda: now[0], reconcile_routes=False
     )
+    caplog.clear()
     caplog.set_level(logging.INFO)
     with routes.sessions.begin() as holder:
         run = holder.get(RecipeRun, run_id)
@@ -395,6 +396,7 @@ def test_publication_deferral_contention_continues_without_traceback(
     monkeypatch.setattr(routes, "publish_run", unavailable_first)
     now = [NOW]
     worker = RecipeOperationWorker(routes.sessions, routes, clock=lambda: now[0])
+    caplog.clear()
     caplog.set_level(logging.INFO)
     with routes.sessions.begin() as holder:
         run = holder.get(RecipeRun, run_id)
@@ -631,6 +633,7 @@ def test_due_route_recovery_contention_is_typed_wait_and_redrives(
         ],
         clock=lambda: now[0],
     )
+    caplog.clear()
     caplog.set_level(logging.INFO)
     with routes.sessions.begin() as holder:
         run = holder.get(RecipeRun, run_id)

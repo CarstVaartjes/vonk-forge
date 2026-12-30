@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from vonk_forge_contracts import CatalogVocabulary
 
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, LifecycleSubject
+from vonk_agent_protocol.reason_codes.model_cache import CacheReferenceReason
 from vonk_agent_protocol.state_machines import machine_check
 from vonk_control.exact_integer_storage import (
     DecimalIntegerAtMost,
@@ -99,8 +100,10 @@ class ModelCacheSet(Base):
     )
     state: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
     protected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    protected_reasons: Mapped[list[str]] = mapped_column(
-        JSON, nullable=False, default=list
+    protected_reasons: Mapped[list[CacheReferenceReason] | Residue] = mapped_column(
+        ContractJSON[list[CacheReferenceReason]](__tablename__, "protected_reasons"),
+        nullable=False,
+        default=list,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False

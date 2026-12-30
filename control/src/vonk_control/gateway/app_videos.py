@@ -12,7 +12,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
@@ -41,6 +41,7 @@ from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.contracts import (
     ArtifactJobInvalid,
     ArtifactJobQueueFullError,
+    ArtifactJobSummary,
     ArtifactJobUnavailableError,
     ArtifactJobView,
 )
@@ -124,53 +125,63 @@ class _ResolvedAppRun[JobApi]:
     api: JobApi
 
 
+def _load_running_recipe_run(
+    session: Session,
+    model: str,
+    verified: VerifiedJobKey,
+) -> tuple[RecipeRun, CatalogDocumentRevision, RecipeDefinition]:
+    """Authorize ``model`` against ``verified`` and load its running recipe."""
+    if verified.models and model not in verified.models:
+        raise HTTPException(
+            status_code=403, detail=f"model {model!r} is not allowed for this key"
+        )
+    running = session.scalar(
+        select(RecipeRun)
+        .where(RecipeRun.state == RunState.RUNNING, RecipeRun.alias == model)
+        .limit(1)
+    )
+    chosen = running
+    if chosen is None:
+        chosen = session.scalar(
+            select(RecipeRun)
+            .where(RecipeRun.alias == model)
+            .order_by(RecipeRun.created_at.desc())
+            .limit(1)
+        )
+    if chosen is None:
+        raise HTTPException(status_code=404, detail=f"unknown model {model!r}")
+    installation = session.get(RecipeInstallation, chosen.installation_id)
+    revision = (
+        session.get(CatalogDocumentRevision, installation.recipe_revision_id)
+        if installation is not None
+        else None
+    )
+    if installation is None or revision is None:
+        raise HTTPException(
+            status_code=503, detail=f"recipe metadata for {model!r} is unavailable"
+        )
+    recipe = read_catalog_document(revision)
+    if not isinstance(recipe, RecipeDefinition):
+        raise HTTPException(
+            status_code=503, detail=f"recipe metadata for {model!r} is unavailable"
+        )
+    if running is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"recipe {recipe.identity.slug} ({model}) is not running",
+        )
+    return running, revision, recipe
+
+
 def _resolve_app_run[JobApi: (ImageGenerationApi, VideoGenerationApi)](
     sessions: sessionmaker[Session],
     model: str,
     verified: VerifiedJobKey,
     api_type: type[JobApi],
 ) -> _ResolvedAppRun[JobApi]:
-    if verified.models and model not in verified.models:
-        raise HTTPException(
-            status_code=403, detail=f"model {model!r} is not allowed for this key"
-        )
     with sessions() as session:
-        running = session.scalar(
-            select(RecipeRun)
-            .where(RecipeRun.state == RunState.RUNNING, RecipeRun.alias == model)
-            .limit(1)
-        )
-        chosen = running
-        if chosen is None:
-            chosen = session.scalar(
-                select(RecipeRun)
-                .where(RecipeRun.alias == model)
-                .order_by(RecipeRun.created_at.desc())
-                .limit(1)
-            )
-        if chosen is None:
-            raise HTTPException(status_code=404, detail=f"unknown model {model!r}")
-        installation = session.get(RecipeInstallation, chosen.installation_id)
-        revision = (
-            session.get(CatalogDocumentRevision, installation.recipe_revision_id)
-            if installation is not None
-            else None
-        )
-        if installation is None or revision is None:
-            raise HTTPException(
-                status_code=503, detail=f"recipe metadata for {model!r} is unavailable"
-            )
-        recipe = read_catalog_document(revision)
-        if not isinstance(recipe, RecipeDefinition):
-            raise HTTPException(
-                status_code=503, detail=f"recipe metadata for {model!r} is unavailable"
-            )
+        running, revision, recipe = _load_running_recipe_run(session, model, verified)
         slug = recipe.identity.slug
-        if running is None:
-            raise HTTPException(
-                status_code=409,
-                detail=f"recipe {slug} ({model}) is not running",
-            )
         api_doc = read_recipe_projection(revision).api
         mapping = (
             session.get(ClusterMapping, running.mapping_id)
@@ -200,12 +211,14 @@ def _resolve_app_run[JobApi: (ImageGenerationApi, VideoGenerationApi)](
         )
 
 
-def _map_video_status(job: ArtifactJobView) -> tuple[str, VideoErrorObject | None]:
+def map_app_job_status(
+    job: ArtifactJobView | ArtifactJobSummary, *, failure_message: str
+) -> tuple[
+    Literal["queued", "in_progress", "completed", "failed"], VideoErrorObject | None
+]:
     state = job.state
-    if state == ajs.QUEUED:
+    if state is None or state == ajs.QUEUED:
         return "queued", None
-    if state in ajs.LIVE:
-        return "in_progress", None
     if state == ajs.SUCCEEDED:
         return "completed", None
     if state == ajs.CANCELLED:
@@ -224,13 +237,20 @@ def _map_video_status(job: ArtifactJobView) -> tuple[str, VideoErrorObject | Non
                 message=job.status_reason or "job was cancelled",
             ),
         )
-    return (
-        "failed",
-        VideoErrorObject(
-            code="job_failed",
-            message=job.status_reason or "video generation failed",
-        ),
-    )
+    if state == ajs.FAILED:
+        return (
+            "failed",
+            VideoErrorObject(
+                code="job_failed",
+                message=job.status_reason or failure_message,
+            ),
+        )
+    # Live, recovering, or unrecognised/future non-terminal states stay in progress.
+    return "in_progress", None
+
+
+def _map_video_status(job: ArtifactJobView) -> tuple[str, VideoErrorObject | None]:
+    return map_app_job_status(job, failure_message="video generation failed")
 
 
 def _public_base_url(request: Request, control_hostname: str | None) -> str:
@@ -442,6 +462,7 @@ async def _submit_app_job(
     parameters: Mapping[str, ParameterScalar],
     uploads: list[UploadPayload],
     output_limits: RecipeJobOutputLimits,
+    timeout_seconds: int = MAX_TIMEOUT_SECONDS,
 ) -> ArtifactJobView:
     declared_inputs = [
         RecipeJobInputRequest(
@@ -462,7 +483,7 @@ async def _submit_app_job(
             parameters=parameters,
             inputs=declared_inputs,
             output_limits=output_limits,
-            timeout_seconds=MAX_TIMEOUT_SECONDS,
+            timeout_seconds=timeout_seconds,
         )
     except ArtifactJobInvalid as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

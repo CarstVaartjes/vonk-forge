@@ -269,6 +269,7 @@ class ResourceFitMixin:
             if (
                 serving
                 and snapshot is not None
+                and isinstance(snapshot.capabilities, list)
                 and IMAGE_PULL_CAPABILITY not in snapshot.capabilities
             ):
                 node_blockers.append(

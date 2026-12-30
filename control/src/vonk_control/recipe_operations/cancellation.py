@@ -133,8 +133,7 @@ class CancellationMixin:
                             Job.id != job.id,
                             or_(
                                 Job.request_id == request_id,
-                                Job.result["cancel_request_id"].as_string()
-                                == request_id,
+                                Job.result_cancel_request_id == request_id,
                             ),
                         )
                         .limit(1)

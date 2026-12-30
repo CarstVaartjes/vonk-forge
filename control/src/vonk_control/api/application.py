@@ -38,6 +38,7 @@ from vonk_control.fleet_profiles.application_cancel_api import (
     install_profile_application_cancel_route,
 )
 from vonk_control.gateway.app_images import install_app_image_routes
+from vonk_control.gateway.app_jobs import install_app_job_routes
 from vonk_control.gateway.app_model_list import install_app_model_list_routes
 from vonk_control.gateway.app_videos import install_app_video_routes
 from vonk_control.gateway.app_voices import install_app_voice_routes
@@ -204,6 +205,15 @@ def create_app(
         transport=gateway_transport,
     )
     install_app_video_routes(
+        app,
+        sessions=sessions,
+        gateway_keys=gateway_keys,
+        artifact_jobs=artifact_jobs,
+        download_links=download_links,
+        control_hostname=control_hostname,
+        now=now,
+    )
+    install_app_job_routes(
         app,
         sessions=sessions,
         gateway_keys=gateway_keys,

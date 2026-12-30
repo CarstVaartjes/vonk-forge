@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from vonk_forge_contracts import RecipeDefinition, document_sha256
 from vonk_forge_contracts.memory_admission import PLATFORM_MEMORY_FLOOR_BYTES
 
@@ -521,9 +521,11 @@ def test_artifact_job_damaged_contract_is_rebuilt_from_its_recipe_before_project
     assert isinstance(created.compiled_contract, CompiledArtifactContract)
 
     with sessions.begin() as session:
-        row = session.get(ArtifactJob, created.id)
-        assert row is not None
-        row.compiled_contract = {"schema_version": 1}
+        session.execute(
+            update(ArtifactJob)
+            .where(ArtifactJob.id == created.id)
+            .values(compiled_contract={"schema_version": 1})
+        )
 
     # A damaged stored contract is rebuilt from the recipe revision it was
     # compiled from, and only accepted when it has the digest the job was

@@ -28,6 +28,7 @@ complete wherever rows are read or an engine is built.
 from __future__ import annotations
 
 import collections.abc as cabc
+import importlib
 import json
 import logging
 import types
@@ -191,9 +192,16 @@ def bind(
 
 
 def binding_for(table: str, column: str) -> JsonColumn:
-    found = _REGISTRY.get(f"{table}.{column}")
+    key = f"{table}.{column}"
+    found = _REGISTRY.get(key)
     if found is None:
-        raise KeyError(f"{table}.{column} has no contract binding")
+        # Subprocesses that import a single ORM model directly (without
+        # ``vonk_control.stored.rows``) still need the registry populated
+        # before binding/reading any ``ContractJSON`` column.
+        importlib.import_module("vonk_control.stored.columns")
+        found = _REGISTRY.get(key)
+    if found is None:
+        raise KeyError(f"{key} has no contract binding")
     return found
 
 

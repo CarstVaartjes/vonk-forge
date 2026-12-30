@@ -507,7 +507,7 @@ class EnrollmentCore:
                             source_serial=None,
                             generation=generation,
                         )
-                        enrollment.provider_request = binding.model_dump(mode="json")
+                        enrollment.provider_request = binding
                         session.add(enrollment)
                         claim = EnrollmentIssuanceClaim(
                             enrollment_id=enrollment.id,
@@ -614,9 +614,7 @@ class EnrollmentCore:
                     existing.chain_pem = issued.chain_pem.decode("ascii")
                     existing.not_before = issued.not_before
                     existing.not_after = issued.not_after
-                    existing.provider_request = claim.provider_request.model_dump(
-                        mode="json"
-                    )
+                    existing.provider_request = claim.provider_request
                     existing.csr_pem = claim.csr_pem.decode("ascii")
                     enrollment.state = EnrollmentRecordState.CERTIFICATE_ISSUED
                     enrollment.certificate_pem = issued.certificate_pem.decode("ascii")

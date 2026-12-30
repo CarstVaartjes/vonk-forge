@@ -180,8 +180,7 @@ def _claim_once(
                 .where(
                     StoredOperation.node_id == node_id,
                     StoredOperation.kind == AgentOperation.AGENT_UPGRADE.value,
-                    StoredOperation.payload["rollback"]["attempt_nonce"].as_string()
-                    == receipt.attempt_nonce,
+                    StoredOperation.rollback_attempt_nonce == receipt.attempt_nonce,
                     StoredOperation.state.in_(agent_operation_states.LIVE),
                 )
                 .order_by(StoredOperation.created_at, StoredOperation.id)

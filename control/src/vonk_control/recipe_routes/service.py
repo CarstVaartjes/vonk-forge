@@ -195,7 +195,7 @@ class RecipeRouteService:
         now = _aware(self._clock())
         pending = session.get(RoutePublication, RECIPE_ROUTE_CLAIM_ID)
         ordinal = (_claim_ordinal(pending) or 0) + 1
-        marker = RouteClaimMarker(claim_ordinal=ordinal).model_dump(mode="json")
+        marker = RouteClaimMarker(claim_ordinal=ordinal)
         if session.get(RecipeRouteAuthority, RECIPE_ROUTE_CLAIM_ID) is None:
             session.add(
                 RecipeRouteAuthority(

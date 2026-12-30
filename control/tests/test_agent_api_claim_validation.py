@@ -20,7 +20,6 @@ from vonk_agent_protocol.agent_words import (
     RecipeRunDispositionValue,
 )
 from vonk_agent_protocol.enrollment import IssuedCertificateResponse
-from vonk_agent_protocol.failure_evidence import FailureDiagnostics
 from vonk_agent_protocol.state_machines import RunState
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states as aos
@@ -739,16 +738,8 @@ def test_recipe_run_observation_report_applies_process_state_per_run(
         assert node.observation_observed_at is not None
         # Wrong implementation: background inspection drops the safety cause,
         # leaving a hardware OOM indistinguishable from an ordinary exit.
-        restored = FailureDiagnostics.model_validate_json(
-            json.dumps(node.observation_failure_diagnostics)
-        )
-        assert restored == diagnostics
-        assert (
-            FailureDiagnostics.model_validate_json(
-                json.dumps(node.last_exit_diagnostics)
-            )
-            == diagnostics
-        )
+        assert node.observation_failure_diagnostics == diagnostics
+        assert node.last_exit_diagnostics == diagnostics
 
     # New live evidence clears the old failure; it cannot poison a recovered run.
     recovered_at = clock.now + timedelta(seconds=1)

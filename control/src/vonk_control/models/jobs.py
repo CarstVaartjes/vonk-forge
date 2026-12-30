@@ -37,6 +37,7 @@ class Job(Base):
         Index("ix_jobs_owner", "owner_id", "owner_kind", "state"),
         Index("ix_jobs_plan_digest", "plan_digest"),
         Index("ix_jobs_cancellation_request_id", "cancellation_request_id"),
+        Index("ix_jobs_result_cancel_request_id", "result_cancel_request_id"),
     )
     wait_evidence: Mapped[WaitEvidence | Residue | None] = wait_evidence_column(
         __tablename__
@@ -95,6 +96,52 @@ class Job(Base):
         Text, Computed("payload -> 'build_intent' ->> 'kind'", persisted=True)
     )
     result: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    #: Derived fields of ``result`` used by SQL joins and filters so queries
+    #: never depend on JSON-path expressions against ``Job.result``.
+    result_child_operation_id: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'child_operation_id'", persisted=True)
+    )
+    result_profile_application_id: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'profile_application_id'", persisted=True)
+    )
+    result_cancel_request_id: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'cancel_request_id'", persisted=True)
+    )
+    result_recovery: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'recovery'", persisted=True)
+    )
+    awaited_inventory_node_id: Mapped[str | None] = mapped_column(
+        Text,
+        Computed("result -> 'awaited_inventory' ->> 'node_id'", persisted=True),
+    )
+    #: Derived fields of ``result`` used by ``run_switch_operations`` tick triage
+    #: so eligibility and ``LIMIT 16`` stay in SQL without JSON-path expressions.
+    result_observation_deadline_at: Mapped[str | None] = mapped_column(
+        Text,
+        Computed(
+            "replace(result ->> 'observation_deadline_at', 'Z', '+00:00')",
+            persisted=True,
+        ),
+    )
+    result_recovery_deadline_at: Mapped[str | None] = mapped_column(
+        Text,
+        Computed(
+            "replace(result ->> 'recovery_deadline_at', 'Z', '+00:00')",
+            persisted=True,
+        ),
+    )
+    result_total_bytes_known: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'total_bytes_known'", persisted=True)
+    )
+    result_total_bytes: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'total_bytes'", persisted=True)
+    )
+    result_completed_bytes: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'completed_bytes'", persisted=True)
+    )
+    result_cancellation: Mapped[str | None] = mapped_column(
+        Text, Computed("result ->> 'cancellation'", persisted=True)
+    )
     status_reason: Mapped[str | None] = mapped_column(Text)
     current_attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(

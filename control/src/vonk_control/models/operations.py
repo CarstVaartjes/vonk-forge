@@ -8,10 +8,13 @@ from datetime import datetime
 from sqlalchemy import (
     JSON,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -36,6 +39,8 @@ class AgentOperation(Base):
             _state_in(LifecycleSubject.AGENT_OPERATION, *LifecycleState),
             name="ck_agent_operations_state",
         ),
+        Index("ix_agent_operations_run_id", "run_id"),
+        Index("ix_agent_operations_installation_id", "installation_id"),
     )
     wait_evidence: Mapped[WaitEvidence | Residue | None] = wait_evidence_column(
         __tablename__
@@ -53,6 +58,23 @@ class AgentOperation(Base):
     kind: Mapped[str] = mapped_column(String(80), nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    #: Derived fields of ``payload`` used by SQL joins and filters so queries
+    #: never depend on JSON-path expressions against ``AgentOperation.payload``.
+    run_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'run_id'", persisted=True)
+    )
+    installation_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'installation_id'", persisted=True)
+    )
+    run_generation: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'run_generation'", persisted=True)
+    )
+    build_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'build_id'", persisted=True)
+    )
+    rollback_attempt_nonce: Mapped[str | None] = mapped_column(
+        Text, Computed("payload -> 'rollback' ->> 'attempt_nonce'", persisted=True)
+    )
     authority_revision: Mapped[str] = mapped_column(String(128), nullable=False)
     workload_intent_ordinal: Mapped[int | None] = mapped_column(Integer)
     state: Mapped[str] = mapped_column(String(32), nullable=False, index=True)

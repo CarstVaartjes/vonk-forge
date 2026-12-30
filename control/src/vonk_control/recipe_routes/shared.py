@@ -32,6 +32,7 @@ from vonk_control.gateway.litellm import LiteLlmGeneration, LiteLlmPolicy, Route
 from vonk_control.gateway.route_bundle_contract import RouteEndpointDocument
 from vonk_control.models.jobs import Job
 from vonk_control.models.routes import RoutePublication, RoutePublicationOwner
+from vonk_control.stored.documents import RouteClaimMarker
 from vonk_control.stored.states import RouteHold
 
 _NODE_ID = TypeAdapter(NodeId)
@@ -363,6 +364,8 @@ def route_publication_transaction(
 
 def _claim_ordinal(claim_row: RoutePublication | None) -> int | None:
     marker = None if claim_row is None else claim_row.activation_marker
+    if isinstance(marker, RouteClaimMarker):
+        return marker.claim_ordinal
     value = marker.get("claim_ordinal") if isinstance(marker, Mapping) else None
     return value if type(value) is int else None
 

@@ -373,6 +373,60 @@ def cross_clock_freshness(patch: str, root: Path = ROOT) -> list[str]:
     return found
 
 
+_RAW_JSON_LOADS_SCOPE = "control/src/vonk_control/"
+_RAW_JSON_LOADS_OWNERS = frozenset({"control/src/vonk_control/strict_json.py"})
+
+
+def _is_raw_json_loads_call(
+    node: ast.Call, json_modules: set[str], loads_aliases: set[str]
+) -> bool:
+    func = node.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "loads"
+        and isinstance(func.value, ast.Name)
+        and func.value.id in json_modules
+    ) or (isinstance(func, ast.Name) and func.id in loads_aliases)
+
+
+def raw_json_loads(patch: str, root: Path = ROOT) -> list[str]:
+    """``path:line`` of each newly added raw ``json.loads`` call outside ``strict_json.py``."""
+    found: list[tuple[str, int]] = []
+    for path, numbers in added_lines(patch).items():
+        if (
+            path in _RAW_JSON_LOADS_OWNERS
+            or not path.startswith(_RAW_JSON_LOADS_SCOPE)
+            or Path(path).suffix != ".py"
+            or not numbers
+        ):
+            continue
+        file = root / path
+        if not file.is_file():
+            continue
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        json_modules: set[str] = set()
+        loads_aliases: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "json":
+                        json_modules.add(alias.asname or "json")
+            elif isinstance(node, ast.ImportFrom) and node.module == "json":
+                for alias in node.names:
+                    if alias.name == "loads":
+                        loads_aliases.add(alias.asname or "loads")
+        if not json_modules and not loads_aliases:
+            continue
+        found.extend(
+            (path, node.lineno)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and node.lineno in numbers
+            and _is_raw_json_loads_call(node, json_modules, loads_aliases)
+        )
+    return [f"{path}:{number}" for path, number in sorted(found)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("patch", help="unified diff file")
@@ -419,8 +473,23 @@ def main() -> int:
             " never an agent observed_at against a Controller timestamp",
             file=sys.stderr,
         )
+    json_loads = raw_json_loads(patch)
+    for site in json_loads:
+        print(
+            f"{site}: raw json.loads added outside strict_json.py;"
+            " validate through strict_json / Pydantic contract models instead",
+            file=sys.stderr,
+        )
     return (
-        1 if found or waits or case_limits or digests or test_git or cross_clock else 0
+        1
+        if found
+        or waits
+        or case_limits
+        or digests
+        or test_git
+        or cross_clock
+        or json_loads
+        else 0
     )
 
 

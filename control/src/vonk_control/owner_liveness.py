@@ -749,12 +749,14 @@ def runs_named_by_live_work(
         if result:
             named.update(found for found in wanted if found in result)
     named.update(
-        session.scalars(
-            select(AgentOperation.payload["run_id"].as_string()).where(
+        run_id
+        for run_id in session.scalars(
+            select(AgentOperation.run_id).where(
                 AgentOperation.state.in_(agent_operation_states.LIVE),
-                AgentOperation.payload["run_id"].as_string().in_(list(wanted)),
+                AgentOperation.run_id.in_(list(wanted)),
             )
         )
+        if run_id is not None
     )
     return wanted & named
 

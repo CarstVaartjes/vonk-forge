@@ -13,11 +13,9 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
-from starlette.types import Message
 from vonk_forge_contracts import ImageGenerationApi
 from vonk_forge_contracts.api import ApiJobSizeFixed, ApiJobSizeKnob
 from vonk_forge_contracts.recipe import (
-    RecipeInputSlot,
     RecipeJobInterface,
     RecipeJobSettings,
 )
@@ -29,7 +27,6 @@ from vonk_agent_protocol.job_limits import (
 from vonk_agent_protocol.recipe_jobs import RecipeJobOutputLimits
 from vonk_control.artifact_jobs import states as ajs
 from vonk_control.artifact_jobs.contracts import (
-    EXTENSION_MEDIA_TYPES,
     ArtifactJobInvalid,
     ArtifactJobUnavailableError,
     ArtifactJobView,
@@ -39,10 +36,11 @@ from vonk_control.categorized_errors import MissingRecord
 from vonk_control.compiled_artifact_contract import ParameterScalar
 from vonk_control.gateway.app_video_params import (
     UploadPayload,
+    bounded_app_body,
     parse_request_fields,
-    read_upload,
     require_job_key,
     resolve_size_parameters,
+    slot_uploads,
 )
 from vonk_control.gateway.app_videos import (
     _resolve_app_run,
@@ -89,20 +87,11 @@ class ImagesResponse(BaseModel):
 def _image_body(request: Request) -> Request:
     # Content-Length is checked at the Controller boundary; also bound streamed
     # bodies (including on the internal inference listener) before parsing them.
-    remaining = APP_JOB_REQUEST_MAX_BYTES
-
-    async def receive() -> Message:
-        nonlocal remaining
-        message = await request.receive()
-        if message["type"] == "http.request":
-            remaining -= len(message.get("body", b""))
-            if remaining < 0:
-                raise HTTPException(
-                    status_code=413, detail="image request is too large"
-                )
-        return message
-
-    return Request(request.scope, receive=receive)
+    return bounded_app_body(
+        request,
+        detail="image request is too large",
+        max_bytes=APP_JOB_REQUEST_MAX_BYTES,
+    )
 
 
 def _text(fields: Mapping[str, object], name: str) -> str:
@@ -175,38 +164,6 @@ def _settings(
     return parameters, size
 
 
-async def _slot_uploads(
-    slot: RecipeInputSlot, source: object, *, field: str, minimum: int
-) -> list[UploadPayload]:
-    items = source if isinstance(source, list) else [source]
-    if not minimum <= len(items) <= slot.max_files:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field} requires {minimum}..{slot.max_files} files",
-        )
-    uploads: list[UploadPayload] = []
-    for index, item in enumerate(items, start=1):
-        media_type, content = await read_upload(item, field_name=field)
-        extensions = slot.extensions or list(EXTENSION_MEDIA_TYPES)
-        extension = next(
-            (ext for ext in extensions if EXTENSION_MEDIA_TYPES.get(ext) == media_type),
-            None,
-        )
-        if media_type not in slot.media_types or extension is None:
-            raise HTTPException(
-                status_code=422, detail=f"{field} does not accept {media_type}"
-            )
-        uploads.append(
-            UploadPayload.from_bytes(
-                slot=slot.id,
-                name=f"{slot.id}-{index:02d}{extension}",
-                media_type=media_type,
-                content=content,
-            )
-        )
-    return uploads
-
-
 async def _image_uploads(
     fields: Mapping[str, object],
     *,
@@ -246,7 +203,7 @@ async def _image_uploads(
                 status_code=422, detail="provide either image or image[], not both"
             )
         uploads.extend(
-            await _slot_uploads(
+            await slot_uploads(
                 image_slot,
                 fields.get("image", fields.get("image[]", [])),
                 field="image",
@@ -265,7 +222,7 @@ async def _image_uploads(
                 )
             slot = slots[name]
             uploads.extend(
-                await _slot_uploads(
+                await slot_uploads(
                     slot, source, field=f"inputs.{name}", minimum=slot.min_files
                 )
             )

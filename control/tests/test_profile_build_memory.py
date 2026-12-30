@@ -86,6 +86,7 @@ def _accepted_build_profile(
             .values(source_bundle_sha256=bundle.sha256)
         )
         set_inventory_identity(node, binary_digest="1" * 64)
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         snapshot.host_memory_free_bytes = snapshot.gpu_memory_free_bytes = 275
         snapshot.disk_total_bytes = 100_000
@@ -320,6 +321,7 @@ def _run_on_spark(tmp_path, engine, *, run_state):
         # Observed free already reflects what the run holds.
         snapshot.host_memory_total_bytes = snapshot.gpu_memory_total_bytes = 128 * GB
         snapshot.host_memory_free_bytes = snapshot.gpu_memory_free_bytes = 25 * GB
+        assert isinstance(snapshot.capabilities, list)
         snapshot.capabilities = [*snapshot.capabilities, "recipe.build.v1"]
         session.add(
             RecipeRun(

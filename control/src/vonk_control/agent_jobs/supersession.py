@@ -398,7 +398,7 @@ def request_run_job_cancellation_in_session(
             .where(
                 StoredOperation.node_id.in_(scope),
                 StoredOperation.kind == AgentOperation.RECIPE_JOB_RUN.value,
-                StoredOperation.payload["run_id"].as_string() == run_id,
+                StoredOperation.run_id == run_id,
                 Job.state.in_(job_states.LIVE),
             )
             .distinct()

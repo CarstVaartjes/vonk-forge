@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import update
 
+from vonk_agent_protocol.reason_codes.model_cache import CacheReferenceReason
 from vonk_control.model_cache.service import ModelCacheService
 from vonk_control.models.cache import ModelCacheSet
 from vonk_control.models.catalog import CatalogDocumentRevision
@@ -277,7 +278,8 @@ def test_an_installation_of_an_unreadable_revision_does_not_stop_inspection(
     with sessions() as session:
         row = session.get(ModelCacheSet, "3" * 64)
         assert row is not None
-        assert "recipe-installation" in row.protected_reasons
+        assert isinstance(row.protected_reasons, list)
+        assert CacheReferenceReason.RECIPE_INSTALLATION in row.protected_reasons
         unknown = session.get(ModelCacheSet, "4" * 64)
         assert unknown is not None
         assert unknown.protected

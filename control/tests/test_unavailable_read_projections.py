@@ -1,5 +1,6 @@
 """Corrupt persisted intent stays visible through real HTTP and client readers."""
 
+import json
 from datetime import UTC, datetime
 
 import httpx2 as httpx
@@ -7,8 +8,8 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, update
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import Text, cast, create_engine, select, update
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from cluster_profiles.cli_render.dispatch import render_payload
@@ -22,6 +23,7 @@ from vonk_control.fleet_profile_contract.definitions import (
     UnavailableFleetProfileView,
 )
 from vonk_control.fleet_profile_contract.review import FleetProfilePreviewResponse
+from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_primitives import Base
 from vonk_control.models.fleet import FleetProfile
 from vonk_control.models.jobs import Job
@@ -60,6 +62,21 @@ def test_profile_mutation_damage_matrix_covers_installed_routes():
     }
     # Delete never reads the saved definition; its damaged-row case is below.
     assert mutations == set(_PROFILE_MUTATIONS) | {"deleteProfile"}
+
+
+def _assert_stored_value_preserved(
+    session: Session, row: FleetProfile, field: str, expected: object
+) -> None:
+    if field == "labels":
+        assert isinstance(row.labels, Residue)
+        raw = session.execute(
+            select(cast(FleetProfile.__table__.c[field], Text)).where(
+                FleetProfile.id == row.id
+            )
+        ).scalar_one()
+        assert json.loads(raw) == expected
+    else:
+        assert getattr(row, field) == expected
 
 
 def _sessions():
@@ -153,7 +170,7 @@ def test_profile_mutation_routes_isolate_damaged_saved_definition(
             assert service.definition_number(profile.number).definition == replacement
         else:
             assert row.revision == profile.revision
-            assert getattr(row, field) == value
+            _assert_stored_value_preserved(session, row, field, value)
 
 
 @pytest.mark.usefixtures("damaged_json_rows")
@@ -225,7 +242,7 @@ def test_corrupt_saved_definition_does_not_become_empty_or_hide_other_profiles(
     with sessions() as session:
         row = session.get(FleetProfile, row_id)
         assert row is not None
-        assert getattr(row, field) == value
+        _assert_stored_value_preserved(session, row, field, value)
     assert client.get("/api/profile/1/definition").status_code == 401
     # A stale or unauthorized replacement cannot use damage to bypass admission.
     replacement = {
@@ -259,7 +276,7 @@ def test_corrupt_saved_definition_does_not_become_empty_or_hide_other_profiles(
     with sessions() as session:
         row = session.get_one(FleetProfile, row_id)
         assert row.revision == 1
-        assert getattr(row, field) == value
+        _assert_stored_value_preserved(session, row, field, value)
     # A committed repair whose HTTP response is lost reconnects to that same
     # revision on replay; it must neither edit again nor reject the retry.
     with pytest.raises(httpx.ReadError):

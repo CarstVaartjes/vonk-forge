@@ -130,6 +130,7 @@ def install_request_boundaries(
         )
         app_job_request = request.method == "POST" and request.url.path in {
             "/v1/videos",
+            "/v1/jobs",
             "/v1/images/generations",
             "/v1/images/edits",
         }

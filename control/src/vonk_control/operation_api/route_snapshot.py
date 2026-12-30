@@ -12,6 +12,8 @@ from vonk_control.strict_json import read_stored_model
 
 
 def _stored_activation_marker(value: object) -> ActivationMarker:
+    if isinstance(value, ActivationMarker):
+        return value
     try:
         document = canonical_message(value)
     except (TypeError, ValueError) as error:

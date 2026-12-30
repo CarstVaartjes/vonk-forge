@@ -72,7 +72,6 @@ from vonk_control.stored.json_values import write_guard_mode
 from vonk_control.terminal_history_collection import TerminalHistoryCollector
 from vonk_control.waits.persisted import read_wait
 
-from .lock_wait_support import backend_pid, lock_waits_behind
 from .non_blocking import assert_ended_without_blocking
 from .recipe_operations_support import setup_services
 from .runtime_identity_support import claim_agent
@@ -613,19 +612,31 @@ def test_held_required_row_defers_without_clock_reset_and_disjoint_work_advances
             AgentOperation.node_id == nodes[0],
         )
     assert holder.scalar(statement.with_for_update()) is not None
-    holder_pid = backend_pid(holder)
+    sqlstates: list[str | None] = []
+
+    def record_error(context: ExceptionContext) -> None:
+        sqlstates.append(getattr(context.original_exception, "sqlstate", None))
+
+    engine = sessions.kw["bind"]
+    assert engine is not None
+    event.listen(engine, "handle_error", record_error)
     executor = ThreadPoolExecutor(max_workers=1)
     try:
         # Includes the REAL worker's post-advance wait observer, not just a
         # direct helper call that could conceal a second blocking row lock.
-        # Deferral is proven by behaviour, not by wall-clock: the tick returns
-        # while the row is still held and no session ever queues behind it.
+        # Journal repair uses optimistic ``transition`` (SET LOCAL
+        # lock_timeout = '1ms'), PostgreSQL's smallest positive bound for
+        # implicit FK/UPDATE locks: it briefly appears in pg_locks for up to
+        # 1ms before raising 55P03 and yielding. Verify that it hits 55P03 and
+        # returns False while the row is still held, never queueing until the
+        # holder releases.
         tick = executor.submit(planner.tick)
-        waits = lock_waits_behind(sessions, holder_pid, tick)
-        if waits:
+        try:
+            assert tick.result(timeout=5) is False
+        except TimeoutError:
             holder.rollback()  # release the waiter so the failure is prompt
-        assert not waits, f"planner tick waited on the held row: {waits}"
-        assert tick.result() is False
+            raise
+        assert "55P03" in sqlstates
         assert clock[0] == original_clock
         assert TerminalHistoryCollector(sessions, clock=lambda: clock[0]).tick()
         with sessions() as session:
@@ -651,6 +662,7 @@ def test_held_required_row_defers_without_clock_reset_and_disjoint_work_advances
             ] == claims
             assert not list(session.scalars(select(RunSwitchJournalRepair)))
     finally:
+        event.remove(engine, "handle_error", record_error)
         holder.rollback()
         holder.close()
         executor.shutdown(wait=True)

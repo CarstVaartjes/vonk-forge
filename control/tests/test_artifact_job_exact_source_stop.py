@@ -155,7 +155,11 @@ def _stops_exactly(
 def _add_unissued_sibling(session, child: AgentOperation) -> None:
     columns = AgentOperation.__table__.columns
     sibling = AgentOperation(
-        **{column.name: getattr(child, column.name) for column in columns}
+        **{
+            column.name: getattr(child, column.name)
+            for column in columns
+            if column.computed is None
+        }
     )
     sibling.id = str(uuid.uuid4())
     sibling.state = "queued"
@@ -538,7 +542,11 @@ def _relink_to_another_order(sessions, artifact_job_id: str, *, issued: bool) ->
         session.flush()
         columns = AgentOperation.__table__.columns
         copy = AgentOperation(
-            **{column.name: getattr(child, column.name) for column in columns}
+            **{
+                column.name: getattr(child, column.name)
+                for column in columns
+                if column.computed is None
+            }
         )
         copy.id = str(uuid.uuid4())
         copy.parent_job_id = other.id

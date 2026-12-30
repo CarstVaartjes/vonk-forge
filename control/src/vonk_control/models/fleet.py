@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import TypeAdapter
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -53,6 +53,7 @@ from vonk_control.model_primitives import (
     _state_in,
 )
 from vonk_control.models.waits import wait_due_column, wait_evidence_column
+from vonk_control.pki.issuance_contract import CertificateIssuanceBinding
 from vonk_control.repeated_evidence_contract import RepeatedEvidence
 from vonk_control.stored.json_values import ContractJSON
 from vonk_control.waits.contract import WaitEvidence
@@ -191,7 +192,11 @@ class AgentNodeProfile(Base):
     lifecycle: Mapped[str] = mapped_column(
         String(64), nullable=False, default="managed", server_default="managed"
     )
-    labels: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
+    labels: Mapped[dict[str, str] | Residue] = mapped_column(
+        ContractJSON[dict[str, str]](__tablename__, "labels"),
+        nullable=False,
+        default=dict,
+    )
 
 
 class FleetProfile(Base):
@@ -248,7 +253,11 @@ class FleetProfile(Base):
     assignments: Mapped[list[dict[str, object]]] = mapped_column(
         JSON, nullable=False, default=list
     )
-    labels: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
+    labels: Mapped[dict[str, str] | Residue] = mapped_column(
+        ContractJSON[dict[str, str]](__tablename__, "labels"),
+        nullable=False,
+        default=dict,
+    )
     favorite: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
@@ -468,7 +477,14 @@ class AgentCertificate(Base):
     certificate_pem: Mapped[str | None] = mapped_column(Text)
     chain_pem: Mapped[str | None] = mapped_column(Text)
     csr_public_key_fingerprint: Mapped[str | None] = mapped_column(String(64))
-    provider_request: Mapped[JsonValue | None] = mapped_column(JSON)
+    provider_request: Mapped[CertificateIssuanceBinding | Residue | None] = (
+        mapped_column(
+            ContractJSON[CertificateIssuanceBinding](
+                "agent_certificates", "provider_request", none_as_null=True
+            ),
+            nullable=True,
+        )
+    )
     csr_pem: Mapped[str | None] = mapped_column(Text)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ca_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -492,7 +508,14 @@ class AgentCertificateRotation(Base):
     )
     csr_pem: Mapped[str] = mapped_column(Text, nullable=False)
     csr_public_key_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    provider_request: Mapped[JsonValue | None] = mapped_column(JSON)
+    provider_request: Mapped[CertificateIssuanceBinding | Residue | None] = (
+        mapped_column(
+            ContractJSON[CertificateIssuanceBinding](
+                "agent_certificate_rotations", "provider_request", none_as_null=True
+            ),
+            nullable=True,
+        )
+    )
     provider_request_id: Mapped[str] = mapped_column(
         String(64), unique=True, nullable=False
     )
@@ -529,7 +552,16 @@ class AgentIssuedCertificateRevocation(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    provider_request: Mapped[JsonValue | None] = mapped_column(JSON)
+    provider_request: Mapped[CertificateIssuanceBinding | Residue | None] = (
+        mapped_column(
+            ContractJSON[CertificateIssuanceBinding](
+                "agent_issued_certificate_revocations",
+                "provider_request",
+                none_as_null=True,
+            ),
+            nullable=True,
+        )
+    )
     csr_pem: Mapped[str | None] = mapped_column(Text)
     ca_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -584,7 +616,14 @@ class AgentEnrollment(Base):
         nullable=False,
     )
     node_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    provider_request: Mapped[JsonValue | None] = mapped_column(JSON)
+    provider_request: Mapped[CertificateIssuanceBinding | Residue | None] = (
+        mapped_column(
+            ContractJSON[CertificateIssuanceBinding](
+                "agent_enrollments", "provider_request", none_as_null=True
+            ),
+            nullable=True,
+        )
+    )
     state: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     csr_pem: Mapped[str] = mapped_column(Text, nullable=False)
     csr_public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
@@ -619,7 +658,10 @@ class LocalCertificateIssuance(Base):
     __tablename__ = "local_certificate_issuance"
     request_id: Mapped[str] = mapped_column(String(43), primary_key=True)
     serial: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
-    binding: Mapped[JsonValue] = mapped_column(JSON, nullable=False)
+    binding: Mapped[CertificateIssuanceBinding | Residue] = mapped_column(
+        ContractJSON[CertificateIssuanceBinding](__tablename__, "binding"),
+        nullable=False,
+    )
     certificate_pem: Mapped[str | None] = mapped_column(Text)
 
 

@@ -32,8 +32,7 @@ def model_layout_notices(
         )
         .join(
             RecipeInstallation,
-            RecipeInstallation.id
-            == AgentOperation.payload["installation_id"].as_string(),
+            RecipeInstallation.id == AgentOperation.installation_id,
         )
         .where(
             AgentOperation.node_id.in_(node_ids),

@@ -339,7 +339,9 @@ def _topology_capabilities(
     for node in nodes:
         inventory = inventories.get(node.node_id)
         result[node.node_id] = (
-            () if inventory is None else tuple(sorted(set(inventory.capabilities)))
+            ()
+            if inventory is None or not isinstance(inventory.capabilities, list)
+            else tuple(sorted(set(inventory.capabilities)))
         )
     return result
 

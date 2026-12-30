@@ -43,6 +43,7 @@ def test_caddyfile_adapts_restart_503_on_inference_edges_only() -> None:
         assert "/v1/models" in errors
         assert "/v1/images/*" in errors
         assert "/v1/videos" in errors
+        assert "/v1/jobs" in errors
 
     relay = _server_on_port(adapted, 8087)
     assert "errors" not in relay
@@ -181,6 +182,8 @@ def test_restart_gap_answers_503_retry_after_for_litellm_inference_only(
             (8081, "GET", "/v1/models", None),
             (8080, "POST", "/v1/images/generations", control),
             (8081, "POST", "/v1/videos", None),
+            (8080, "POST", "/v1/jobs", control),
+            (8081, "POST", "/v1/jobs", None),
             (8080, "GET", "/api/auth/session", control),
             (8080, "GET", "/litellm/ui/", control),
             (8087, "GET", "/key/list", None),
