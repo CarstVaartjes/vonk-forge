@@ -236,6 +236,67 @@ def test_capacity_admission_succeeds_while_a_rollout_heal_is_held_open(
         assert stored.state == "failed"
 
 
+def test_advance_node_yields_while_an_upgrade_operation_row_is_held(
+    sessions, postgres_engine
+):
+    clock = _Clock(NOW)
+    service = AgentJobService(sessions, clock=clock)
+    upgrades = AgentUpgradeService(sessions, service, clock=clock)
+    with write_guard_mode(strict=False), sessions.begin() as session:
+        parent = Job(
+            request_id=str(uuid.uuid4()),
+            kind="agent-upgrade",
+            state="queued",
+            actor="admin",
+            authority_revision=REVISION,
+            targets=[UPGRADE_NODE],
+            payload_digest=hashlib.sha256(canonical_message({})).hexdigest(),
+            payload={},
+            current_attempt=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(parent)
+        session.flush()
+        operation = AgentOperation(
+            id=str(uuid.uuid4()),
+            parent_job_id=parent.id,
+            node_id=UPGRADE_NODE,
+            kind="agent.upgrade.v1",
+            payload_digest="b" * 64,
+            payload={},
+            authority_revision=REVISION,
+            state="observing",
+            status_reason="waiting",
+            current_attempt=0,
+            observe_count=0,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        session.add(operation)
+        session.flush()
+        operation_id = operation.id
+
+    with sessions.begin() as holder:
+        held = holder.get(AgentOperation, operation_id, with_for_update=True)
+        assert held is not None
+        holder.flush()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(upgrades.advance_node, UPGRADE_NODE).result(timeout=30)
+        with sessions() as check:
+            stored = check.get(AgentOperation, operation_id)
+            assert stored is not None
+            assert stored.state == "observing"
+            assert stored.next_action_at is None
+        holder.rollback()
+
+    upgrades.advance_node(UPGRADE_NODE)
+    with sessions() as session:
+        retried = session.get(AgentOperation, operation_id)
+        assert retried is not None
+        assert retried.next_action_at is not None or retried.state != "observing"
+
+
 def test_supersession_raises_admission_lock_busy_on_row_lock_contention(
     sessions, postgres_engine
 ):

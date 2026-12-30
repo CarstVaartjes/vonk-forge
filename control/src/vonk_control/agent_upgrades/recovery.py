@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import and_, or_, select, true
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -15,7 +16,9 @@ from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
 from vonk_control import agent_operation_states
 from vonk_control.admission_locking import label_transaction
 from vonk_control.agent_jobs.reconciler_writes import (
+    current_attempt,
     guard_job,
+    guard_operation,
     is_reconciler_conflict,
     limit_lock_wait,
 )
@@ -223,6 +226,7 @@ class RecoveryMixin:
         now = service._clock()
         try:
             with service._sessions.begin() as session:
+                limit_lock_wait(session)
                 job_ids = [
                     job_id
                     for job_id, targets in session.execute(
@@ -240,8 +244,10 @@ class RecoveryMixin:
                     service._settle_at_target(session, parent, node_id, now)
                     service._retry_parked(session, parent, now)
                     service._advance(session, parent)
-        except StaleDataError:
-            return
+        except (StaleDataError, OperationalError) as error:
+            if isinstance(error, StaleDataError) or is_reconciler_conflict(error):
+                return
+            raise
 
     def _settle_at_target(
         self, session: Session, parent: Job, node_id: str, now: datetime
@@ -261,19 +267,28 @@ class RecoveryMixin:
         node = session.get(AgentNode, node_id)
         if node is None or not service._at_target(node, package):
             return
-        for operation in session.scalars(
-            select(AgentOperation)
-            .where(
-                AgentOperation.parent_job_id == parent.id,
-                AgentOperation.node_id == node_id,
-                AgentOperation.state.in_(agent_operation_states.PARKED),
-                AgentOperation.current_attempt >= 1,
+        operations = list(
+            session.scalars(
+                select(AgentOperation)
+                .where(
+                    AgentOperation.parent_job_id == parent.id,
+                    AgentOperation.node_id == node_id,
+                    AgentOperation.state.in_(agent_operation_states.PARKED),
+                    AgentOperation.current_attempt >= 1,
+                )
+                .execution_options(populate_existing=True)
             )
-            .with_for_update(of=AgentOperation)
-        ):
+        )
+        for operation in operations:
+            attempt = current_attempt(session, operation, refresh=True)
+            if not guard_operation(session, operation, attempt):
+                continue
+            session.refresh(operation)
+            if attempt is not None:
+                session.refresh(attempt)
             AgentOperationAdapter(session).settle(
                 operation,
-                None,
+                attempt,
                 parent,
                 Reported(
                     Outcome.DONE,
@@ -285,15 +300,26 @@ class RecoveryMixin:
     def _retry_parked(self, session: Session, parent: Job, now: datetime) -> None:
         """Turn a parked order into an automatic, fenced retry."""
 
-        for operation in session.scalars(
-            select(AgentOperation)
-            .where(
-                AgentOperation.parent_job_id == parent.id,
-                AgentOperation.state.in_(agent_operation_states.PARKED),
-                AgentOperation.next_action_at.is_(None),
+        operations = list(
+            session.scalars(
+                select(AgentOperation)
+                .where(
+                    AgentOperation.parent_job_id == parent.id,
+                    AgentOperation.state.in_(agent_operation_states.PARKED),
+                    AgentOperation.next_action_at.is_(None),
+                )
+                .execution_options(populate_existing=True)
             )
-            .with_for_update(of=AgentOperation)
-        ):
+        )
+        for operation in operations:
+            attempt = current_attempt(session, operation, refresh=True)
+            if not guard_operation(session, operation, attempt):
+                continue
+            session.refresh(operation)
+            if attempt is not None:
+                session.refresh(attempt)
+            if operation.next_action_at is not None:
+                continue
             node = session.get(AgentNode, operation.node_id)
             if (
                 node is None
@@ -302,7 +328,7 @@ class RecoveryMixin:
             ):
                 AgentOperationAdapter(session).settle(
                     operation,
-                    None,
+                    attempt,
                     parent,
                     Reported.failed(
                         Disposition.FAIL,
@@ -311,14 +337,6 @@ class RecoveryMixin:
                     now,
                 )
                 continue
-            attempt = session.scalar(
-                select(AgentOperationAttempt)
-                .where(
-                    AgentOperationAttempt.operation_id == operation.id,
-                    AgentOperationAttempt.attempt == operation.current_attempt,
-                )
-                .with_for_update(of=AgentOperationAttempt)
-            )
             schedule_agent_upgrade_retry(operation, attempt, now)
 
     def _supersede_older(self, session: Session, job: Job, now: datetime) -> None:
@@ -329,6 +347,7 @@ class RecoveryMixin:
         the new request for the same Spark.
         """
         service = cast("AgentUpgradeService", self)
+        limit_lock_wait(session)
 
         for older in session.scalars(
             select(Job).where(
@@ -343,17 +362,28 @@ class RecoveryMixin:
                 .model_dump(mode="json", exclude_none=True)
             )
             older.version += 1
-            for operation in session.scalars(
-                select(AgentOperation)
-                .where(
-                    AgentOperation.parent_job_id == older.id,
-                    AgentOperation.state.in_(agent_operation_states.QUEUED_OR_PARKED),
+            operations = list(
+                session.scalars(
+                    select(AgentOperation)
+                    .where(
+                        AgentOperation.parent_job_id == older.id,
+                        AgentOperation.state.in_(
+                            agent_operation_states.QUEUED_OR_PARKED
+                        ),
+                    )
+                    .execution_options(populate_existing=True)
                 )
-                .with_for_update(of=AgentOperation)
-            ):
+            )
+            for operation in operations:
+                attempt = current_attempt(session, operation, refresh=True)
+                if not guard_operation(session, operation, attempt):
+                    continue
+                session.refresh(operation)
+                if attempt is not None:
+                    session.refresh(attempt)
                 AgentOperationAdapter(session).settle(
                     operation,
-                    None,
+                    attempt,
                     older,
                     CancelRequested(reason=f"superseded by agent upgrade {job.id}"),
                     now,

@@ -1787,6 +1787,29 @@ def test_heal_rollouts_skips_a_lost_version_fence_for_the_next_pass(tmp_path) ->
     assert len(bumped) == 1
 
 
+def test_advance_node_requeues_a_parked_upgrade_order(tmp_path) -> None:
+    """A parked order's retry is scheduled through the conditional row guard."""
+    sessions, _operations, upgrades, job = _rollout(tmp_path, "advance-parked")
+    with sessions.begin() as session:
+        operation = session.scalar(
+            select(AgentOperation).where(
+                AgentOperation.parent_job_id == job.id,
+                AgentOperation.node_id == NODE_A,
+            )
+        )
+        assert operation is not None
+        operation.state = aos.OBSERVING
+        operation.next_action_at = None
+        operation.observe_count = 0
+        operation.updated_at = datetime(2026, 8, 27, tzinfo=UTC)
+        operation_id = operation.id
+    upgrades.advance_node(NODE_A)
+    with sessions() as session:
+        retried = session.get(AgentOperation, operation_id)
+        assert retried is not None
+        assert retried.next_action_at is not None or retried.state != aos.OBSERVING
+
+
 def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
     tmp_path,
 ) -> None:
