@@ -50,7 +50,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
-from vonk_control.optimistic import optimistic_lock_timeout
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_operations.errors import (
     RecipeArtifactJobCancellationPending,
     RecipeRequestInvalid,
@@ -110,7 +110,6 @@ class JobRunStopMixin:
                 )
         try:
             with service._sessions.begin() as session:
-                optimistic_lock_timeout(session)
                 # The locked plan read takes the run fence every Stop continuation
                 # commits under, so the lookup behind it sees this key's Stop.
                 admitted = service._stop_plan_in_session(
@@ -399,7 +398,8 @@ class JobRunStopMixin:
                     pending_job.updated_at = now
                 else:
                     job = service._insert_job(session, job)
-                session.flush()
+                with bounded_lock_wait(session):
+                    session.flush()
                 return service._view(job)
         except StaleDataError as error:
             raise RecipeRetryLater(

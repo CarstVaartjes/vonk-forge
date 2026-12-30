@@ -29,7 +29,7 @@ from vonk_control.lifecycle.types import Outcome
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
-from vonk_control.optimistic import optimistic_lock_timeout
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
     build_cancellation,
@@ -92,7 +92,6 @@ class CancellationMixin:
             return service.get(operation_id)
         try:
             with service._sessions.begin() as session:
-                optimistic_lock_timeout(session)
                 job = session.get(Job, operation_id)
                 if job is None or not job.kind.startswith("recipe."):
                     raise RecipeRequestInvalid("recipe operation is not cancellable")
@@ -226,6 +225,8 @@ class CancellationMixin:
                     )
                     job.status_reason = cancellation_reason
                     job.updated_at = now
+                    with bounded_lock_wait(session):
+                        session.flush()
                     return service._view(job)
                 RecipeOperationAdapter().cancelled(
                     job, now, reason=cancellation_reason, keep=False
@@ -255,6 +256,8 @@ class CancellationMixin:
                     )
                 )
                 job.updated_at = now
+                with bounded_lock_wait(session):
+                    session.flush()
         except (StaleDataError, OperationalError) as error:
             if not is_optimistic_conflict(error):
                 raise

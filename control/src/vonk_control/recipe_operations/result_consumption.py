@@ -50,7 +50,7 @@ from vonk_control.models.execution import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
-from vonk_control.optimistic import optimistic_lock_timeout
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.recipe_builds.cancellation import build_cancellation
 from vonk_control.recipe_operations.constants import _WORKLOAD_INTENT_KINDS
 from vonk_control.recipe_operations.errors import RecipeRequestInvalid, RecipeRetryLater
@@ -118,7 +118,6 @@ class ResultConsumptionMixin:
         service = typing_cast("RecipeOperationService", self)
         try:
             with service._sessions.begin() as session:
-                optimistic_lock_timeout(session)
                 # Evidence settlement may flush its child; acquire the parent first.
                 job = session.get(Job, operation_id)
                 now = service._clock()
@@ -164,6 +163,8 @@ class ResultConsumptionMixin:
                     evidence=evidence,
                     now=now,
                 )
+                with bounded_lock_wait(session):
+                    session.flush()
         except (StaleDataError, OperationalError) as error:
             if not is_optimistic_conflict(error):
                 raise
