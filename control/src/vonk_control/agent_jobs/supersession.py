@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import NoReturn
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -63,12 +64,25 @@ from vonk_control.waits.stall_window import stall_deadline
 
 
 def _flush_parent_cancellations(session: Session) -> None:
+    previous_timeout: str | None = None
+    if session.get_bind().dialect.name == "postgresql":
+        previous_timeout = session.scalar(text("SHOW lock_timeout"))
+        session.execute(text("SELECT set_config('lock_timeout', '1ms', true)"))
     try:
         session.flush()
     except StaleDataError as error:
         raise AdmissionLockBusy(
             "superseded parent job changed concurrently on jobs"
         ) from error
+    except OperationalError as error:
+        _raise_busy(error, table="jobs")
+    finally:
+        if previous_timeout is not None:
+            with suppress(OperationalError):
+                session.execute(
+                    text("SELECT set_config('lock_timeout', :timeout, true)"),
+                    {"timeout": previous_timeout},
+                )
 
 
 def _raise_busy(error: OperationalError, *, table: str) -> NoReturn:

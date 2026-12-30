@@ -139,6 +139,10 @@ def _aggregate_parent_state(
         cancel_requested=cancel_requested,
     )
     verdict, owned_reason = job_run_verdict(session, job, operations, verdict)
+    # Always fence concurrent child aggregations on Job.version, even when the
+    # partial verdict leaves the parent in-flight (verdict is None): two peers
+    # finishing together must serialize so the second re-plans and sees both.
+    job.version += 1
     if verdict == "queued":
         set_parent_state(job, "queued", retrying[0].status_reason, self._clock())
         return

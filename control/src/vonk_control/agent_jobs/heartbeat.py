@@ -6,7 +6,6 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_operations import AgentOperation
 from vonk_agent_protocol.contracts import AgentDirective, AgentProgress
@@ -15,7 +14,6 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     LifecycleState,
     WaitReason,
 )
-from vonk_agent_protocol.outcome import UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.evidence import AgentEvidenceCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
 from vonk_agent_protocol.wire_model import OperationProgress
@@ -55,7 +53,6 @@ from vonk_control.operations.progress import (
     sample_progress,
     stored_progress,
 )
-from vonk_control.optimistic import Stale, transition
 from vonk_control.own_cleanup import CLEANUP_KINDS
 from vonk_control.waits.stall_window import progress_advanced
 
@@ -76,8 +73,7 @@ def heartbeat(
         raise InvalidValue(
             "lease must be positive", reason=InvalidRequestReason.OUT_OF_RANGE
         )
-
-    def decide(session: Session) -> AgentDirective:
+    with self._sessions.begin() as session:
         operation, attempt = self._active(
             session,
             fence,
@@ -202,14 +198,6 @@ def heartbeat(
             deadline=deadline,
             cancel_requested=cancel_requested,
         )
-
-    outcome = transition(self._sessions, decide)
-    if isinstance(outcome, Stale):
-        raise UnknownOutcomeError(
-            "Agent operation changed; re-plan on the next poll",
-            reason=WaitReason.SCOPE_CHANGED,
-        )
-    return outcome.value
 
 
 def known_superseded_cancellation(
