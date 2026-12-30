@@ -11,7 +11,7 @@ from hashlib import (
 )
 from typing import Protocol
 
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import CursorResult, exists, or_, select, update
 from sqlalchemy.orm import Session
 from vonk_forge_contracts import RecipeDefinition, read_recipe
 
@@ -30,7 +30,6 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.agent_jobs.retirement import release_owned_reservations_in_session
 from vonk_control.agent_jobs.stored import column_field
 from vonk_control.categorized_errors import UnsettledOutcome
-from vonk_control.conditional_update import conditional_update
 from vonk_control.distributed_recovery.lifecycle import DistributedRecoveryInvalid
 from vonk_control.gateway.litellm import LiteLlmGeneration, ServedModelInfo
 from vonk_control.jobs.documents import (
@@ -54,6 +53,7 @@ from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
 from vonk_control.operations.blockers import BlockingOperation, make_blocker
+from vonk_control.optimistic import bounded_lock_wait
 from vonk_control.owner_liveness import run_has_live_operation
 from vonk_control.recipe_operations.execution_contract import (
     RecipeExecutionContractError,
@@ -525,22 +525,10 @@ def release_inactive_run_claims_in_session(session: Session, now: datetime) -> b
     inventory reports, never a reservation that blocks admission forever.
     """
 
-    claim_ids = session.scalars(
-        select(ResourceReservation.id)
-        .outerjoin(RecipeRun, RecipeRun.id == ResourceReservation.owner_id)
-        .where(
-            ResourceReservation.owner_kind == "run",
-            ResourceReservation.state == ReservationState.ACTIVE,
-            or_(RecipeRun.id.is_(None), RecipeRun.state.not_in(STOPPABLE_RUN_STATES)),
-        )
-    ).all()
-    released = False
-    for claim_id in claim_ids:
-        updated = conditional_update(
-            session,
+    with bounded_lock_wait(session):
+        result = session.execute(
             update(ResourceReservation)
             .where(
-                ResourceReservation.id == claim_id,
                 ResourceReservation.owner_kind == "run",
                 ResourceReservation.state == ReservationState.ACTIVE,
                 or_(
@@ -555,11 +543,10 @@ def release_inactive_run_claims_in_session(session: Session, now: datetime) -> b
                     ),
                 ),
             )
-            .values(state=ReservationState.RELEASED, released_at=now),
+            .values(state=ReservationState.RELEASED, released_at=now)
+            .execution_options(synchronize_session="fetch")
         )
-        if updated:
-            released = True
-    return released
+    return isinstance(result, CursorResult) and result.rowcount > 0
 
 
 def settle_observed_absent_runs_in_session(session: Session, now: datetime) -> bool:

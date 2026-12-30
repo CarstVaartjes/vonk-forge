@@ -636,7 +636,7 @@ class PrebuiltImageImporter:
                 if getattr(error.orig, "sqlstate", None) != "55P03":
                     raise
                 if attempt == 2:
-                    raise
+                    return
             except StaleDataError:
                 if attempt == 2:
                     return

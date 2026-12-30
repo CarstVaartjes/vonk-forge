@@ -9,12 +9,19 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
 from vonk_agent_protocol.build_import import RecipeBuildEvidence
-from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
-from vonk_agent_protocol.state_machines import ReservationState, RunState
+from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState, WaitReason
+from vonk_agent_protocol.reason_codes.images import PrebuiltImageCode
+from vonk_agent_protocol.state_machines import (
+    InstallationNodeState,
+    InstallationState,
+    ReservationState,
+    RunState,
+)
 from vonk_control.conditional_update import conditional_update
 from vonk_control.distributed_recovery.common import (
     release_inactive_run_claims_in_session,
@@ -31,11 +38,25 @@ from vonk_control.fleet_profiles.port_promises import (
     clear_port_promises,
 )
 from vonk_control.fleet_profiles.saved_profiles import FleetProfileService
+from vonk_control.image_store.oci import OciImageStore
 from vonk_control.model_primitives import Base
 from vonk_control.models.cache import RecipeBuild
-from vonk_control.models.execution import RecipeRun, ResourceReservation, RunNode
+from vonk_control.models.execution import (
+    InstallationNode,
+    RecipeInstallation,
+    RecipeRun,
+    ResourceReservation,
+    RunNode,
+)
 from vonk_control.models.fleet import FleetProfile, FleetProfileApplication
+from vonk_control.models.jobs import Job
+from vonk_control.prebuilt_images import PREBUILT_BUILD_KIND, PrebuiltImageImporter
+from vonk_control.recipe_operations.errors import RecipeRetryLater
+from vonk_control.recipe_operations.installation_preparation import (
+    InstallationPreparationMixin,
+)
 from vonk_control.recipe_operations.observation_helpers import record_build_evidence
+from vonk_control.recipe_operations.uninstall import UninstallMixin
 from vonk_control.stored.json_values import write_guard_mode
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -337,39 +358,68 @@ def test_profile_claim_releases_keep_already_released_rows_without_for_update() 
         assert kept.released_at.replace(tzinfo=UTC) == earlier
 
 
-def test_release_inactive_run_claims_skips_when_run_becomes_stoppable() -> None:
+def test_release_inactive_run_claims_bulk_updates_without_for_update() -> None:
     engine, sessions = _sqlite_sessions()
-    run = _run(RunState.FAILED)
-    claim = _reservation(
-        owner_kind="run", owner_id=run.id, state=ReservationState.ACTIVE
+    failed_run = _run(RunState.FAILED)
+    running_run = _run(RunState.RUNNING)
+    earlier = NOW - timedelta(minutes=2)
+    inactive_claim = _reservation(
+        owner_kind="run",
+        owner_id=failed_run.id,
+        key="8001",
+        state=ReservationState.ACTIVE,
+    )
+    active_claim = _reservation(
+        owner_kind="run",
+        owner_id=running_run.id,
+        key="8002",
+        state=ReservationState.ACTIVE,
+    )
+    orphan_claim = _reservation(
+        owner_kind="run",
+        owner_id=str(uuid4()),
+        key="8003",
+        state=ReservationState.ACTIVE,
+    )
+    already_released = _reservation(
+        owner_kind="run",
+        owner_id=failed_run.id,
+        key="8004",
+        state=ReservationState.RELEASED,
+        released_at=earlier,
     )
     with sessions.begin() as session:
-        session.add_all([run, claim])
+        session.add_all(
+            [
+                failed_run,
+                running_run,
+                inactive_claim,
+                active_claim,
+                orphan_claim,
+                already_released,
+            ]
+        )
     for_update = _capture_for_update(engine)
 
-    def flip_run_running(session, statement) -> bool:
-        session.execute(
-            update(RecipeRun)
-            .where(RecipeRun.id == run.id)
-            .values(state=RunState.RUNNING)
-            .execution_options(synchronize_session=False)
-        )
-        return conditional_update(session, statement)
-
-    with (
-        patch(
-            "vonk_control.distributed_recovery.common.conditional_update",
-            side_effect=flip_run_running,
-        ),
-        sessions.begin() as session,
-    ):
+    with sessions.begin() as session:
+        assert release_inactive_run_claims_in_session(session, NOW) is True
         assert release_inactive_run_claims_in_session(session, NOW) is False
 
     assert for_update == []
     with sessions() as session:
-        stored = session.get(ResourceReservation, claim.id)
-        assert stored is not None
-        assert stored.state == ReservationState.ACTIVE
+        stored_inactive = session.get(ResourceReservation, inactive_claim.id)
+        stored_active = session.get(ResourceReservation, active_claim.id)
+        stored_orphan = session.get(ResourceReservation, orphan_claim.id)
+        stored_released = session.get(ResourceReservation, already_released.id)
+        assert stored_inactive is not None
+        assert stored_inactive.state == ReservationState.RELEASED
+        assert stored_active is not None
+        assert stored_active.state == ReservationState.ACTIVE
+        assert stored_orphan is not None
+        assert stored_orphan.state == ReservationState.RELEASED
+        assert stored_released is not None
+        assert stored_released.released_at is not None
+        assert stored_released.released_at.replace(tzinfo=UTC) == earlier
 
 
 def test_settle_absent_run_rolls_back_on_concurrent_rank_observation() -> None:
@@ -459,3 +509,167 @@ def test_record_build_evidence_raises_stale_on_concurrent_build_update() -> None
         assert stored is not None
         assert stored.state == "failed"
         assert stored.image_digest is None
+
+
+class _LockTimeoutError(Exception):
+    sqlstate = "55P03"
+
+
+def _lock_timeout() -> OperationalError:
+    return OperationalError("UPDATE", {}, _LockTimeoutError("could not obtain lock"))
+
+
+def test_prebuilt_finish_yields_cleanly_after_three_55p03_conflicts(
+    tmp_path: Path,
+) -> None:
+    _, sessions = _sqlite_sessions(tmp_path)
+    build = _build()
+    owner = "owner-a"
+    job = Job(
+        id=str(uuid4()),
+        request_id=str(uuid4()),
+        kind=PREBUILT_BUILD_KIND,
+        state=LifecycleState.RUNNING.value,
+        actor="operator",
+        authority_revision=DIGEST,
+        payload_digest="b" * 64,
+        targets=[NODE],
+        payload={
+            "prebuilt_image": "ghcr.io/example/recipe@sha256:" + "e" * 64,
+            "owner_id": build.id,
+            "owner_kind": "recipe-image-build",
+            "prebuilt_claim_owner": owner,
+            "prebuilt_claim_until": (NOW + timedelta(minutes=5)).isoformat(),
+        },
+        current_attempt=0,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    with sessions.begin() as session:
+        session.add_all([build, job])
+    importer = PrebuiltImageImporter(
+        sessions,
+        tmp_path,
+        clock=lambda: NOW,
+        store=OciImageStore(tmp_path),
+        owner=owner,
+    )
+    calls = 0
+
+    def always_contended(_session, _statement) -> bool:
+        nonlocal calls
+        calls += 1
+        raise _lock_timeout()
+
+    try:
+        with patch(
+            "vonk_control.prebuilt_images.conditional_update",
+            side_effect=always_contended,
+        ):
+            importer._finish(
+                job.id,
+                build.id,
+                NODE,
+                failure=(
+                    PrebuiltImageCode.PULL_FAILED.value,
+                    "registry refused the digest",
+                ),
+            )
+    finally:
+        importer.close()
+
+    assert calls == 3
+    with sessions() as session:
+        stored_job = session.get(Job, job.id)
+        stored_build = session.get(RecipeBuild, build.id)
+        assert stored_job is not None
+        assert stored_job.state == LifecycleState.RUNNING.value
+        assert stored_build is not None
+        assert stored_build.state == "building"
+
+
+class _FakeInstallService(InstallationPreparationMixin, UninstallMixin):
+    def __init__(self, sessions) -> None:
+        self._sessions = sessions
+        self._clock = lambda: NOW
+
+    def _idempotent_in_session(self, *_args, **_kwargs):
+        return None
+
+    def _stored_compiled_plans(  # pyright: ignore[reportIncompatibleMethodOverride]  # minimal stub for contention test
+        self, session, installation, node_ids, *, now
+    ):
+        del session, installation, now
+        return {node_id: {"compiled": True} for node_id in node_ids}
+
+    def _uninstall_plan_in_session(self, _session, _installation_id, *, lock: bool):
+        del lock
+        return type("Plan", (), {"allowed": True, "disposition": "abandon"})()
+
+    def _release(self, *_args, **_kwargs) -> None:
+        return None
+
+
+def _installation_with_node(sessions) -> RecipeInstallation:
+    installation = RecipeInstallation(
+        id=str(uuid4()),
+        recipe_revision_id=str(uuid4()),
+        mapping_id=str(uuid4()),
+        mapping_generation=1,
+        image_digest="sha256:" + "d" * 64,
+        plan_digest=DIGEST,
+        plan={},
+        state=InstallationState.PLANNED,
+        actor="operator",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    node = InstallationNode(
+        id=str(uuid4()),
+        installation_id=installation.id,
+        node_id=NODE,
+        rank=0,
+        role="entrypoint",
+        state=InstallationNodeState.PLANNED,
+        required_bytes=1024,
+        installed_bytes=0,
+        updated_at=NOW,
+    )
+    with sessions.begin() as session:
+        session.add_all([installation, node])
+    return installation
+
+
+def test_start_installation_and_abandon_map_55p03_to_retry_later() -> None:
+    _, sessions = _sqlite_sessions()
+    installation = _installation_with_node(sessions)
+    service = _FakeInstallService(sessions)
+
+    with (
+        patch(
+            "vonk_control.recipe_operations.installation_preparation.wait_for_installation_upkeep"
+        ),
+        patch(
+            "vonk_control.recipe_operations.installation_preparation._active_recipe_revision",
+            return_value=type("Rev", (), {"content_digest": DIGEST})(),
+        ),
+        patch(
+            "vonk_control.recipe_operations.installation_preparation.conditional_update",
+            side_effect=_lock_timeout(),
+        ),
+        pytest.raises(RecipeRetryLater) as start_exc,
+    ):
+        service.start_installation(
+            installation.id, actor="operator", request_id=str(uuid4())
+        )
+    assert start_exc.value.typed_reason == WaitReason.SCOPE_CHANGED
+
+    with (
+        patch(
+            "vonk_control.recipe_operations.uninstall.conditional_update",
+            side_effect=_lock_timeout(),
+        ),
+        pytest.raises(RecipeRetryLater) as abandon_exc,
+    ):
+        service.abandon_never_installed(installation.id)
+    assert abandon_exc.value.typed_reason == WaitReason.SCOPE_CHANGED
