@@ -20,7 +20,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
     OutcomeKind,
     WaitReason,
 )
-from vonk_agent_protocol.outcome import OutcomeUnknown
+from vonk_agent_protocol.outcome import OutcomeUnknown, UnknownOutcomeError
 from vonk_agent_protocol.package_source import AgentPackageSource
 from vonk_agent_protocol.package_upgrade import PackageActivationOutcome
 from vonk_agent_protocol.recipe_operations import RecipeStopResult
@@ -1798,23 +1798,24 @@ def test_agent_claim_yields_cleanly_on_concurrent_rollout_version_conflict(
     listener, bumped = _bump_job_version_on_flush(job.id, times=1)
     event.listen(sessions.class_, "before_flush", listener)
     try:
-        claim = operations.claim(
-            NODE_A,
-            "serial-a",
-            runtime_identity={
-                **OLD_IDENTITY,
-                "package_activation": {
-                    **ACTIVATION_RECEIPT,
-                    "node_id": NODE_A,
-                    "attempt_nonce": rollback["attempt_nonce"],
-                    "source_package_sha256": source["package_sha256"],
-                    "source_binary_sha256": source["binary_sha256"],
-                    "phase": "rolled_back",
+        with pytest.raises(UnknownOutcomeError) as caught:
+            operations.claim(
+                NODE_A,
+                "serial-a",
+                runtime_identity={
+                    **OLD_IDENTITY,
+                    "package_activation": {
+                        **ACTIVATION_RECEIPT,
+                        "node_id": NODE_A,
+                        "attempt_nonce": rollback["attempt_nonce"],
+                        "source_package_sha256": source["package_sha256"],
+                        "source_binary_sha256": source["binary_sha256"],
+                        "phase": "rolled_back",
+                    },
                 },
-            },
-            wait_seconds=0,
-        )
+                wait_seconds=0,
+            )
     finally:
         event.remove(sessions.class_, "before_flush", listener)
-    assert claim is None
+    assert caught.value.typed_reason == WaitReason.SCOPE_CHANGED
     assert len(bumped) == 1
