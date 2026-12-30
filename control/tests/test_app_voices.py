@@ -7,7 +7,6 @@ import hashlib
 import json
 import struct
 import threading
-import time
 from pathlib import Path
 
 import httpx2
@@ -187,9 +186,9 @@ def test_standard_key_upload_list_speech_inline_delete_and_persistence(
     assert call[4] == 8087
     forwarded = json.loads(call[2])
     assert forwarded["voice"] == "default"
-    assert forwarded["references"] == [{"audio": AUDIO_B64, "text": "hello world"}]
     assert forwarded["ref_audio"] == f"data:audio/wav;base64,{AUDIO_B64}"
     assert forwarded["ref_text"] == "hello world"
+    assert "references" not in forwarded
     assert not any(call[1] == VOICE for call in peer.calls)
 
     # A voice without a transcript omits ref_text but still sends the inline WAV.
@@ -334,7 +333,7 @@ def test_concurrent_create_and_delete_of_the_same_wav_keep_the_live_blob(
     tmp_path: Path, monkeypatch
 ) -> None:
     peer = _GatewayPeer()
-    _client, keys, voices, sessions = _app(tmp_path, peer)
+    _client, keys, voices, _sessions = _app(tmp_path, peer)
     verified = keys.verify_client_key(_secret(keys))
     alice, _ = voices.create(verified, name="alice", transcript="first", content=AUDIO)
     digest = hashlib.sha256(AUDIO).hexdigest()
@@ -371,24 +370,23 @@ def test_concurrent_create_and_delete_of_the_same_wav_keep_the_live_blob(
     def delete_alice() -> None:
         deleted_results.append(voices.delete(verified, alice.id))
 
+    releasing = threading.Event()
+    original_release = ClientVoiceService._release_blob_if_unreferenced
+
+    def controlled_release(self: ClientVoiceService, sha256: str) -> None:
+        releasing.set()
+        original_release(self, sha256)
+
+    monkeypatch.setattr(
+        ClientVoiceService, "_release_blob_if_unreferenced", controlled_release
+    )
+
     creator = threading.Thread(target=create_bob)
     deleter = threading.Thread(target=delete_alice)
     creator.start()
     assert uploaded.wait(timeout=5)
     deleter.start()
-
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        with sessions() as session:
-            alice_row = session.get(gateway_models.GatewayVoice, alice.id)
-        if alice_row is None:
-            break
-        time.sleep(0.01)
-    else:
-        raise AssertionError("delete did not remove the row")
-    # Let the delete reach its blob-release step while the create holds the
-    # shared reference fence before its database attachment.
-    time.sleep(0.05)
+    assert releasing.wait(timeout=5)
     release.set()
     creator.join(timeout=5)
     deleter.join(timeout=5)
@@ -436,7 +434,7 @@ def test_cross_key_voice_names_do_not_shadow_builtins_and_foreign_ids_are_404(
     [call] = _speech_calls(peer)
     forwarded = json.loads(call[2])
     assert forwarded == {"model": "drama-3", "input": "hi", "voice": "alloy"}
-    assert "references" not in forwarded
+    assert "ref_audio" not in forwarded
 
     # A plain name that is not owned is also forwarded (never 404 for a name).
     peer.calls.clear()
@@ -447,7 +445,7 @@ def test_cross_key_voice_names_do_not_shadow_builtins_and_foreign_ids_are_404(
     )
     assert other_name.status_code == 200, other_name.text
     [call] = _speech_calls(peer)
-    assert "references" not in json.loads(call[2])
+    assert "ref_audio" not in json.loads(call[2])
 
     # A generated voice_* id owned by another key is a 404, and not forwarded.
     peer.calls.clear()

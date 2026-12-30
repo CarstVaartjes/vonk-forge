@@ -318,12 +318,10 @@ class ClientVoiceService:
                 )
                 with self._sessions.begin() as session:
                     existing = session.scalar(
-                        select(GatewayVoice)
-                        .where(
+                        select(GatewayVoice).where(
                             GatewayVoice.client_key_id == verified.key_id,
                             GatewayVoice.name == normalized_name,
                         )
-                        .with_for_update()
                     )
                     if existing is not None and existing.audio_sha256 != sha256:
                         old_sha256 = existing.audio_sha256
@@ -399,10 +397,7 @@ class ClientVoiceService:
                         select(GatewayVoice.id)
                         .where(
                             GatewayVoice.client_key_id != verified.key_id,
-                            or_(
-                                GatewayVoice.id == reference,
-                                GatewayVoice.name == reference,
-                            ),
+                            GatewayVoice.id == reference,
                         )
                         .limit(1)
                     )

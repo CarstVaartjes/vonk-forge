@@ -58,7 +58,6 @@ _RESPONSE_HEADERS = {
 }
 _JSON_VOICE_FIELDS = frozenset({"name", "transcript", "audio"})
 _MULTIPART_VOICE_FIELDS = frozenset({"name", "transcript", "file"})
-_AUDIO_HEADERS = _AUTH_HEADERS | {"accept", "content-type"}
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -248,14 +247,9 @@ def _inline_reference_payload(
     data: dict[str, Any], stored: StoredVoice, audio: bytes
 ) -> bytes:
     audio_base64 = base64.b64encode(audio).decode("ascii")
-    references: list[object] = [{"audio": audio_base64, "text": stored.transcript}]
-    existing = data.get("references")
-    if isinstance(existing, list):
-        references.extend(existing)
     payload: dict[str, Any] = {
         **data,
         "voice": "default",
-        "references": references,
         "ref_audio": f"data:audio/wav;base64,{audio_base64}",
     }
     if stored.transcript:

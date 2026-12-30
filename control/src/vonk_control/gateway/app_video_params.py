@@ -27,6 +27,7 @@ from vonk_forge_contracts.recipe import RecipeJobKnob
 
 from vonk_agent_protocol.job_limits import APP_JOB_REQUEST_MAX_BYTES
 from vonk_control.compiled_artifact_contract import ParameterScalar
+from vonk_control.gateway.app_model_list import _client_secret
 from vonk_control.gateway.keys import (
     GatewayKeyError,
     GatewayKeyService,
@@ -437,7 +438,9 @@ def require_client_key(
     request: Request, gateway_keys: GatewayKeyService
 ) -> VerifiedJobKey:
     """Authenticate any managed client key; jobs scope is not required."""
-    secret = _bearer_secret(request)
+    secret = _client_secret(request)
+    if secret is None:
+        raise HTTPException(status_code=401, detail="missing client key")
     try:
         return gateway_keys.verify_client_key(secret)
     except JobKeyUnauthorizedError as error:
