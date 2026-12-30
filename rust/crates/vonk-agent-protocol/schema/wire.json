@@ -4251,6 +4251,7 @@
         "model-materialization",
         "observation-identity",
         "output-storage",
+        "prebuilt-pull",
         "retained-container",
         "run-storage",
         "runtime-adapter",
@@ -9141,8 +9142,11 @@
           "title": "Smoothed Bytes Per Second"
         },
         "state": {
-          "$ref": "#/$defs/OperationMemberState",
-          "default": "running"
+          "default": "running",
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
         },
         "total_bytes": {
           "anyOf": [
@@ -9177,25 +9181,6 @@
       ],
       "title": "OperationMemberProgress",
       "type": "object"
-    },
-    "OperationMemberState": {
-      "description": "The persisted state word of one member of an operation.",
-      "enum": [
-        "queued",
-        "pending",
-        "running",
-        "observing",
-        "backoff",
-        "accepted",
-        "succeeded",
-        "failed",
-        "cancelled",
-        "superseded",
-        "uncertain",
-        "unknown"
-      ],
-      "title": "OperationMemberState",
-      "type": "string"
     },
     "OperationProgress": {
       "additionalProperties": false,

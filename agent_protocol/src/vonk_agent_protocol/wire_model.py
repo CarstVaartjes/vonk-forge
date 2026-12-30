@@ -385,23 +385,6 @@ class NetworkFetch(WireModel):
     seconds: float = Field(strict=True, ge=0)
 
 
-class OperationMemberState(WireEnum):
-    """The persisted state word of one member of an operation."""
-
-    QUEUED = "queued"
-    PENDING = "pending"
-    RUNNING = "running"
-    OBSERVING = "observing"
-    BACKOFF = "backoff"
-    ACCEPTED = "accepted"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-    SUPERSEDED = "superseded"
-    UNCERTAIN = "uncertain"
-    UNKNOWN = "unknown"
-
-
 class OperationMemberProgress(WireModel):
     """Progress for one node, rank, shard, or other operation member."""
 
@@ -422,7 +405,7 @@ class OperationMemberProgress(WireModel):
     observed_at: str | None = Field(default=None, max_length=64)
     last_progress_at: str | None = Field(default=None, max_length=64)
     activity: Literal["active", "waiting", "possibly_stalled"] | None = None
-    state: OperationMemberState = OperationMemberState.RUNNING
+    state: str = Field(default="running", min_length=1, max_length=32)
 
     @field_validator("observed_at", "last_progress_at")
     @classmethod

@@ -4983,6 +4983,8 @@ pub enum FailureStage {
     ObservationIdentity,
     #[serde(rename = "output-storage")]
     OutputStorage,
+    #[serde(rename = "prebuilt-pull")]
+    PrebuiltPull,
     #[serde(rename = "retained-container")]
     RetainedContainer,
     #[serde(rename = "run-storage")]
@@ -5048,6 +5050,7 @@ impl ::std::fmt::Display for FailureStage {
             Self::ModelMaterialization => f.write_str("model-materialization"),
             Self::ObservationIdentity => f.write_str("observation-identity"),
             Self::OutputStorage => f.write_str("output-storage"),
+            Self::PrebuiltPull => f.write_str("prebuilt-pull"),
             Self::RetainedContainer => f.write_str("retained-container"),
             Self::RunStorage => f.write_str("run-storage"),
             Self::RuntimeAdapter => f.write_str("runtime-adapter"),
@@ -5101,6 +5104,7 @@ impl ::std::str::FromStr for FailureStage {
             "model-materialization" => Ok(Self::ModelMaterialization),
             "observation-identity" => Ok(Self::ObservationIdentity),
             "output-storage" => Ok(Self::OutputStorage),
+            "prebuilt-pull" => Ok(Self::PrebuiltPull),
             "retained-container" => Ok(Self::RetainedContainer),
             "run-storage" => Ok(Self::RunStorage),
             "runtime-adapter" => Ok(Self::RuntimeAdapter),
@@ -10244,8 +10248,9 @@ pub struct OperationMemberProgress {
     )]
     #[serde(default)]
     pub smoothed_bytes_per_second: ::std::option::Option<f64>,
+    #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 32>>")]
     #[serde(default = "default_operation_member_progress_state")]
-    pub state: OperationMemberState,
+    pub state: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     #[serde(
         deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
@@ -10295,85 +10300,6 @@ impl ::std::convert::TryFrom<&str> for OperationMemberProgressActivity {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for OperationMemberProgressActivity {
-    type Error = error::ConversionError;
-    fn try_from(
-        value: ::std::string::String,
-    ) -> ::std::result::Result<Self, error::ConversionError> {
-        value.parse()
-    }
-}
-#[derive(::serde::Serialize, Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum OperationMemberState {
-    #[serde(rename = "queued")]
-    Queued,
-    #[serde(rename = "pending")]
-    Pending,
-    #[serde(rename = "running")]
-    Running,
-    #[serde(rename = "observing")]
-    Observing,
-    #[serde(rename = "backoff")]
-    Backoff,
-    #[serde(rename = "accepted")]
-    Accepted,
-    #[serde(rename = "succeeded")]
-    Succeeded,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "cancelled")]
-    Cancelled,
-    #[serde(rename = "superseded")]
-    Superseded,
-    #[serde(rename = "uncertain")]
-    Uncertain,
-    #[serde(rename = "unknown")]
-    Unknown,
-}
-impl ::std::fmt::Display for OperationMemberState {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        match *self {
-            Self::Queued => f.write_str("queued"),
-            Self::Pending => f.write_str("pending"),
-            Self::Running => f.write_str("running"),
-            Self::Observing => f.write_str("observing"),
-            Self::Backoff => f.write_str("backoff"),
-            Self::Accepted => f.write_str("accepted"),
-            Self::Succeeded => f.write_str("succeeded"),
-            Self::Failed => f.write_str("failed"),
-            Self::Cancelled => f.write_str("cancelled"),
-            Self::Superseded => f.write_str("superseded"),
-            Self::Uncertain => f.write_str("uncertain"),
-            Self::Unknown => f.write_str("unknown"),
-        }
-    }
-}
-impl ::std::str::FromStr for OperationMemberState {
-    type Err = error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
-        match value {
-            "queued" => Ok(Self::Queued),
-            "pending" => Ok(Self::Pending),
-            "running" => Ok(Self::Running),
-            "observing" => Ok(Self::Observing),
-            "backoff" => Ok(Self::Backoff),
-            "accepted" => Ok(Self::Accepted),
-            "succeeded" => Ok(Self::Succeeded),
-            "failed" => Ok(Self::Failed),
-            "cancelled" => Ok(Self::Cancelled),
-            "superseded" => Ok(Self::Superseded),
-            "uncertain" => Ok(Self::Uncertain),
-            "unknown" => Ok(Self::Unknown),
-            _ => Err("invalid value".into()),
-        }
-    }
-}
-impl ::std::convert::TryFrom<&str> for OperationMemberState {
-    type Error = error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, error::ConversionError> {
-        value.parse()
-    }
-}
-impl ::std::convert::TryFrom<::std::string::String> for OperationMemberState {
     type Error = error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -26061,6 +25987,7 @@ impl FailureStage {
             Self::ModelMaterialization => "model-materialization",
             Self::ObservationIdentity => "observation-identity",
             Self::OutputStorage => "output-storage",
+            Self::PrebuiltPull => "prebuilt-pull",
             Self::RetainedContainer => "retained-container",
             Self::RunStorage => "run-storage",
             Self::RuntimeAdapter => "runtime-adapter",
@@ -26163,6 +26090,8 @@ impl<'de> ::serde::Deserialize<'de> for FailureStage {
             ObservationIdentity,
             #[serde(rename = "output-storage")]
             OutputStorage,
+            #[serde(rename = "prebuilt-pull")]
+            PrebuiltPull,
             #[serde(rename = "retained-container")]
             RetainedContainer,
             #[serde(rename = "run-storage")]
@@ -26225,6 +26154,7 @@ impl<'de> ::serde::Deserialize<'de> for FailureStage {
             Raw::ModelMaterialization => Self::ModelMaterialization,
             Raw::ObservationIdentity => Self::ObservationIdentity,
             Raw::OutputStorage => Self::OutputStorage,
+            Raw::PrebuiltPull => Self::PrebuiltPull,
             Raw::RetainedContainer => Self::RetainedContainer,
             Raw::RunStorage => Self::RunStorage,
             Raw::RuntimeAdapter => Self::RuntimeAdapter,
@@ -32268,8 +32198,9 @@ impl<'de> ::serde::Deserialize<'de> for OperationMemberProgress {
             )]
             #[serde(default)]
             pub smoothed_bytes_per_second: ::std::option::Option<f64>,
+            #[serde(deserialize_with = "wire::decode::<_, wire::Text<wire::AnyText, 1, 32>>")]
             #[serde(default = "default_operation_member_progress_state")]
-            pub state: OperationMemberState,
+            pub state: ::std::string::String,
             #[serde(skip_serializing_if = "::std::option::Option::is_none")]
             #[serde(
                 deserialize_with = "wire::decode::<_, ::std::option::Option<wire::Int<crate::integer::Integer, 0, {i128::MAX}>>>"
@@ -32345,86 +32276,6 @@ impl<'de> ::serde::Deserialize<'de> for OperationMemberProgressActivity {
             Raw::Active => Self::Active,
             Raw::Waiting => Self::Waiting,
             Raw::PossiblyStalled => Self::PossiblyStalled,
-        })
-    }
-}
-impl OperationMemberState {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            Self::Queued => "queued",
-            Self::Pending => "pending",
-            Self::Running => "running",
-            Self::Observing => "observing",
-            Self::Backoff => "backoff",
-            Self::Accepted => "accepted",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-            Self::Superseded => "superseded",
-            Self::Uncertain => "uncertain",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-impl ::std::ops::Deref for OperationMemberState {
-    type Target = str;
-    fn deref(&self) -> &str {
-        self.as_str()
-    }
-}
-impl ::std::cmp::PartialEq<str> for OperationMemberState {
-    fn eq(&self, other: &str) -> bool {
-        self.as_str() == other
-    }
-}
-impl ::std::cmp::PartialEq<&str> for OperationMemberState {
-    fn eq(&self, other: &&str) -> bool {
-        self.as_str() == *other
-    }
-}
-impl<'de> ::serde::Deserialize<'de> for OperationMemberState {
-    fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize)]
-        enum Raw {
-            #[serde(rename = "queued")]
-            Queued,
-            #[serde(rename = "pending")]
-            Pending,
-            #[serde(rename = "running")]
-            Running,
-            #[serde(rename = "observing")]
-            Observing,
-            #[serde(rename = "backoff")]
-            Backoff,
-            #[serde(rename = "accepted")]
-            Accepted,
-            #[serde(rename = "succeeded")]
-            Succeeded,
-            #[serde(rename = "failed")]
-            Failed,
-            #[serde(rename = "cancelled")]
-            Cancelled,
-            #[serde(rename = "superseded")]
-            Superseded,
-            #[serde(rename = "uncertain")]
-            Uncertain,
-            #[serde(rename = "unknown")]
-            Unknown,
-        }
-        let raw: Raw = crate::wire_check::word(deserializer)?;
-        Ok(match raw {
-            Raw::Queued => Self::Queued,
-            Raw::Pending => Self::Pending,
-            Raw::Running => Self::Running,
-            Raw::Observing => Self::Observing,
-            Raw::Backoff => Self::Backoff,
-            Raw::Accepted => Self::Accepted,
-            Raw::Succeeded => Self::Succeeded,
-            Raw::Failed => Self::Failed,
-            Raw::Cancelled => Self::Cancelled,
-            Raw::Superseded => Self::Superseded,
-            Raw::Uncertain => Self::Uncertain,
-            Raw::Unknown => Self::Unknown,
         })
     }
 }
@@ -43817,7 +43668,7 @@ pub(crate) fn default_nas_step_ca_controller_files_root_private_key() -> ::std::
 pub(crate) fn default_operation_member_progress_completed_bytes() -> Integer {
     wire::default_value("0")
 }
-pub(crate) fn default_operation_member_progress_state() -> OperationMemberState {
+pub(crate) fn default_operation_member_progress_state() -> ::std::string::String {
     wire::default_value("\"running\"")
 }
 pub(crate) fn default_operation_progress_completed_bytes() -> Integer {

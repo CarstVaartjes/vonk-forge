@@ -228,7 +228,7 @@ def test_security_helper_error_code_is_recognized_beside_generic_code(tmp_path):
         reason="runtime preflight failed",
         result={
             "error_code": "operation_failed",
-            "helper_error_code": "helper_grant_unauthorized",
+            "helper_error_code": "grant_unauthorized",
         },
     )
     _checkpoint, blocker = service.ensure(**arguments, previous=pending)

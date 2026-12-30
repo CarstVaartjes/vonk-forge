@@ -145,6 +145,7 @@ class FailureStage(WireEnum):
     MODEL_MATERIALIZATION = "model-materialization"
     OBSERVATION_IDENTITY = "observation-identity"
     OUTPUT_STORAGE = "output-storage"
+    PREBUILT_PULL = "prebuilt-pull"
     RETAINED_CONTAINER = "retained-container"
     RUN_STORAGE = "run-storage"
     RUNTIME_ADAPTER = "runtime-adapter"

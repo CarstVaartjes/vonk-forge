@@ -1217,7 +1217,7 @@ def test_helper_time_window_replans_but_bad_authority_ends(service, security):
                 reason="helper refused the grant",
                 failure_kind=AgentFailureKind.UNCERTAIN_EFFECT,
                 retry_after_seconds=2,
-                evidence=OutcomeEvidence(helper_error_code=reason_code.value),
+                evidence=OutcomeEvidence(helper_error_code=reason_code),
             ),
         )
     )

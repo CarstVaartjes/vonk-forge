@@ -421,7 +421,7 @@ class Sparks:
             code=FailureCode.RECIPE_START_FAILED,
             reason=reason,
             evidence=OutcomeEvidence(
-                helper_error_code=HelperErrorCode.RUNTIME_IMAGE_MISSING.value
+                helper_error_code=HelperErrorCode.RUNTIME_IMAGE_MISSING
             ),
         )
         result = outcome_body(outcome)

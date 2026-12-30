@@ -22,7 +22,14 @@ from vonk_agent_protocol.wire_model import WireEnum, WireModel
 
 # The result's error code is an operation-chosen code bounded by its schema
 # pattern (``^[a-z][a-z0-9_.]{0,63}$``), not one shared closed vocabulary.
-PATTERNED_CODES = frozenset({"AgentFailureResult.error_code"})
+# ``OperationMemberProgress.state`` is part of the frozen v7 public error
+# schema (``error-v7.schema.json``) where its JSON type is ``string``.
+PATTERNED_CODES = frozenset(
+    {
+        "AgentFailureResult.error_code",
+        "OperationMemberProgress.state",
+    }
+)
 
 
 def _is_vocabulary_name(name: str) -> bool:

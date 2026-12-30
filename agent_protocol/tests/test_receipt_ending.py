@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from vonk_agent_protocol.agent_words import FailureStage
 from vonk_agent_protocol.contracts import AgentResult, validate_result_for_operation
 from vonk_agent_protocol.outcome import OutcomeUnknown, outcome_body
 from vonk_agent_protocol.recipe_jobs import RecipeJobEnding, RecipeJobRunResult
@@ -33,7 +34,8 @@ def test_a_receipted_unknown_stores_its_stage_and_cause_typed() -> None:
     assert isinstance(stored, RecipeJobRunResult)
     assert stored.reason == "job output delivery remains unobserved"
     assert stored.ending == RecipeJobEnding(
-        stage="job-state", diagnostic="artifact output upload was refused: HTTP 409"
+        stage=FailureStage.JOB_STATE,
+        diagnostic="artifact output upload was refused: HTTP 409",
     )
     # The stored row reads back under its failed order, ending included.
     read = validate_result_for_operation(
