@@ -105,6 +105,24 @@ def guard_operation(
     return _rowcount(guarded) == 1
 
 
+def guard_attempt(session: Session, attempt: AgentOperationAttempt) -> bool:
+    """Conditionally claim one attempt row without blocking on a row lock."""
+
+    guarded = session.execute(
+        update(AgentOperationAttempt)
+        .where(
+            AgentOperationAttempt.id == attempt.id,
+            AgentOperationAttempt.operation_id == attempt.operation_id,
+            AgentOperationAttempt.attempt == attempt.attempt,
+            AgentOperationAttempt.fence == attempt.fence,
+            AgentOperationAttempt.state == attempt.state,
+        )
+        .values(state=AgentOperationAttempt.state)
+        .execution_options(synchronize_session=False)
+    )
+    return _rowcount(guarded) == 1
+
+
 def guard_job(session: Session, job: Job) -> bool:
     """Conditionally claim one versioned parent ``Job`` row."""
 

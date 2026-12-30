@@ -9,7 +9,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import NoReturn
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -46,6 +46,7 @@ from vonk_control.agent_jobs.stored import (
 from vonk_control.agent_operation_facts import _WORKLOAD_INTENT_OPERATIONS
 from vonk_control.agent_operation_facts import aware as _aware
 from vonk_control.categorized_errors import InvalidValue
+from vonk_control.conditional_update import conditional_update
 from vonk_control.jobs import states as job_states
 from vonk_control.lifecycle.agent_operation import (
     AgentOperationAdapter,
@@ -125,18 +126,45 @@ def _claim_children_by_parent(
 
     if not parent_ids:
         return {}
+    observed = tuple(
+        session.scalars(
+            select(StoredOperation)
+            .where(StoredOperation.parent_job_id.in_(parent_ids))
+            .order_by(StoredOperation.parent_job_id, StoredOperation.id)
+            .execution_options(populate_existing=True)
+        )
+    )
     try:
-        children = tuple(
+        for child in observed:
+            guarded = conditional_update(
+                session,
+                update(StoredOperation)
+                .where(
+                    StoredOperation.id == child.id,
+                    StoredOperation.parent_job_id == child.parent_job_id,
+                    StoredOperation.state == child.state,
+                    StoredOperation.current_attempt == child.current_attempt,
+                )
+                .values(state=StoredOperation.state),
+            )
+            if not guarded:
+                raise AdmissionLockBusy(
+                    "superseded agent operation changed concurrently on agent_operations"
+                )
+    except OperationalError as error:
+        _raise_busy(error, table="agent_operations")
+    children = (
+        tuple(
             session.scalars(
                 select(StoredOperation)
-                .where(StoredOperation.parent_job_id.in_(parent_ids))
+                .where(StoredOperation.id.in_([child.id for child in observed]))
                 .order_by(StoredOperation.parent_job_id, StoredOperation.id)
-                .with_for_update(of=StoredOperation, nowait=True)
                 .execution_options(populate_existing=True)
             )
         )
-    except OperationalError as error:
-        _raise_busy(error, table="agent_operations")
+        if observed
+        else ()
+    )
     by_parent: dict[str, list[StoredOperation]] = {
         parent_id: [] for parent_id in parent_ids
     }
@@ -434,37 +462,63 @@ def abandon_superseded_idempotent_operations_in_session(
     scope = tuple(sorted(set(targets)))
     if not scope:
         return 0
-    try:
-        refreshed = tuple(
-            session.scalars(
-                select(StoredOperation)
-                .where(
-                    StoredOperation.node_id.in_(scope),
-                    StoredOperation.kind.in_(
-                        _ABANDONABLE_OPERATIONS & _WORKLOAD_INTENT_OPERATIONS
-                    ),
-                    StoredOperation.workload_intent_ordinal.is_not(None),
-                    StoredOperation.workload_intent_ordinal < ordinal,
-                    StoredOperation.current_attempt > 0,
-                    StoredOperation.state.in_(agent_operation_states.PARKED),
-                )
-                .order_by(StoredOperation.id)
-                .with_for_update(of=StoredOperation, nowait=True)
-                .execution_options(populate_existing=True)
+    observed = tuple(
+        session.scalars(
+            select(StoredOperation)
+            .where(
+                StoredOperation.node_id.in_(scope),
+                StoredOperation.kind.in_(
+                    _ABANDONABLE_OPERATIONS & _WORKLOAD_INTENT_OPERATIONS
+                ),
+                StoredOperation.workload_intent_ordinal.is_not(None),
+                StoredOperation.workload_intent_ordinal < ordinal,
+                StoredOperation.current_attempt > 0,
+                StoredOperation.state.in_(agent_operation_states.PARKED),
             )
+            .order_by(StoredOperation.id)
+            .execution_options(populate_existing=True)
         )
+    )
+    abandoned = 0
+    try:
+        for operation in observed:
+            guarded = conditional_update(
+                session,
+                update(StoredOperation)
+                .where(
+                    StoredOperation.id == operation.id,
+                    StoredOperation.state == operation.state,
+                    StoredOperation.current_attempt == operation.current_attempt,
+                    StoredOperation.workload_intent_ordinal
+                    == operation.workload_intent_ordinal,
+                )
+                .values(state=StoredOperation.state),
+            )
+            if not guarded:
+                raise AdmissionLockBusy(
+                    "superseded parked agent operation changed concurrently on agent_operations"
+                )
+            refreshed = session.get(
+                StoredOperation, operation.id, populate_existing=True
+            )
+            if (
+                refreshed is None
+                or refreshed.state not in agent_operation_states.PARKED
+                or refreshed.current_attempt <= 0
+                or refreshed.workload_intent_ordinal is None
+                or refreshed.workload_intent_ordinal >= ordinal
+            ):
+                continue
+            _abandon_operation(
+                refreshed,
+                refreshed.parent_job_id,
+                now,
+                reason="superseded by a newer workload intent; the parked transfer "
+                "was abandoned and its copied bytes remain on the Spark",
+            )
+            abandoned += 1
     except OperationalError as error:
         _raise_busy(error, table="agent_operations")
-    abandoned = 0
-    for operation in refreshed:
-        _abandon_operation(
-            operation,
-            operation.parent_job_id,
-            now,
-            reason="superseded by a newer workload intent; the parked transfer "
-            "was abandoned and its copied bytes remain on the Spark",
-        )
-        abandoned += 1
     return abandoned
 
 

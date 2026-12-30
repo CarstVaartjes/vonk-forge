@@ -48,6 +48,10 @@ from vonk_control.agent_jobs.predicates import (
     _claim_predicate,
     _claim_refusal_reason,
 )
+from vonk_control.agent_jobs.reconciler_writes import (
+    guard_attempt,
+    guard_operation,
+)
 from vonk_control.agent_jobs.retry import (
     _parked_retry_evidence,
     _renew_distribution_grant,
@@ -242,7 +246,6 @@ def _claim_once(
             parked = session.scalar(
                 select(StoredOperation)
                 .where(StoredOperation.id == recovery_id)
-                .with_for_update(of=StoredOperation)
                 .execution_options(populate_existing=True)
             )
             attempt = (
@@ -252,7 +255,7 @@ def _claim_once(
                         AgentOperationAttempt.operation_id == recovery_id,
                         AgentOperationAttempt.attempt == parked.current_attempt,
                     )
-                    .with_for_update(of=AgentOperationAttempt)
+                    .execution_options(populate_existing=True)
                 )
                 if parked is not None
                 else None
@@ -262,6 +265,20 @@ def _claim_once(
                 and attempt is not None
                 and _parked_retry_evidence(parked, attempt, now)
             ):
+                if not guard_operation(session, parked, attempt):
+                    return None
+                parked = session.get(
+                    StoredOperation, recovery_id, populate_existing=True
+                )
+                attempt = session.get(
+                    AgentOperationAttempt, attempt.id, populate_existing=True
+                )
+                if (
+                    parked is None
+                    or attempt is None
+                    or not _parked_retry_evidence(parked, attempt, now)
+                ):
+                    return None
                 retry_after = (
                     column_field(attempt, "result", "retry_after_seconds")
                     if column_is_document(attempt, "result")
@@ -377,46 +394,67 @@ def _claim_once(
                         ),
                     )
                     .order_by(StoredOperation.id)
-                    .with_for_update(of=StoredOperation)
+                    .execution_options(populate_existing=True)
                 )
             )
             active_mutations_list = []
             reconciled_dead_running = False
-            for old in candidates:
-                if not mutations_conflict(operation, old):
+            for candidate in candidates:
+                if not mutations_conflict(operation, candidate):
                     continue
                 if (
                     operation.workload_intent_ordinal is not None
                     and _exact_service_stop_receipt_covers_start(
-                        session, old, operation.workload_intent_ordinal
+                        session, candidate, operation.workload_intent_ordinal
                     )
                 ):
                     continue
-                if old.state == LifecycleState.RUNNING:
+                if candidate.state == LifecycleState.RUNNING:
                     attempt = session.scalar(
                         select(AgentOperationAttempt)
                         .where(
-                            AgentOperationAttempt.operation_id == old.id,
-                            AgentOperationAttempt.attempt == old.current_attempt,
+                            AgentOperationAttempt.operation_id == candidate.id,
+                            AgentOperationAttempt.attempt == candidate.current_attempt,
                         )
-                        .with_for_update(of=AgentOperationAttempt)
+                        .execution_options(populate_existing=True)
                     )
                     superseded_by = (
                         operation.workload_intent_ordinal
                         if (
-                            old.kind not in CLEANUP_KINDS
-                            and (old_intent := fencing_intent(old)) is not None
+                            candidate.kind not in CLEANUP_KINDS
+                            and (old_intent := fencing_intent(candidate)) is not None
                             and operation.workload_intent_ordinal is not None
                             and old_intent < operation.workload_intent_ordinal
                         )
                         else None
                     )
                     if _attempt_holds_order(
-                        old, attempt, now, superseded=superseded_by is not None
+                        candidate, attempt, now, superseded=superseded_by is not None
                     ):
                         # A live lease -- or a current-intent attempt inside
                         # its own launch budget -- can still renew and report
                         # its exact effect; nothing may overlap it.
+                        active_mutations_list.append(candidate)
+                        continue
+                    if not guard_operation(session, candidate, attempt):
+                        return None
+                    old = session.get(
+                        StoredOperation, candidate.id, populate_existing=True
+                    )
+                    if old is None:
+                        continue
+                    attempt = (
+                        session.get(
+                            AgentOperationAttempt, attempt.id, populate_existing=True
+                        )
+                        if attempt is not None
+                        else None
+                    )
+                    if old.state != LifecycleState.RUNNING:
+                        continue
+                    if _attempt_holds_order(
+                        old, attempt, now, superseded=superseded_by is not None
+                    ):
                         active_mutations_list.append(old)
                         continue
                     # The order is `running` but its attempt can no longer
@@ -448,6 +486,11 @@ def _claim_once(
                 # supersession state alone: #810 reconciles an authorised
                 # cancellation that can no longer arrive, and a plain wait
                 # never blocks later work.
+                if not guard_operation(session, candidate, None):
+                    return None
+                old = session.get(StoredOperation, candidate.id, populate_existing=True)
+                if old is None or old.state not in agent_operation_states.PARKED:
+                    continue
                 if (
                     self._superseded_cancellation_state(session, old, operation, now)
                     == "block"
@@ -540,8 +583,14 @@ def _claim_once(
                     AgentOperationAttempt.operation_id == operation.id,
                     AgentOperationAttempt.attempt == operation.current_attempt,
                 )
-                .with_for_update(of=AgentOperationAttempt)
+                .execution_options(populate_existing=True)
             )
+            if previous is not None:
+                if not guard_attempt(session, previous):
+                    return None
+                previous = session.get(
+                    AgentOperationAttempt, previous.id, populate_existing=True
+                )
             if (
                 previous is not None
                 and operation.kind == AgentOperation.ARTIFACT_DISTRIBUTION.value

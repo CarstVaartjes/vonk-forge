@@ -15,10 +15,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, delete, or_
+from sqlalchemy import ColumnElement, Text, cast, delete, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.util import identity_key
 
+from vonk_control.conditional_update import conditional_update
 from vonk_control.dialect_insert import dialect_insert
 from vonk_control.models.fleet import AgentNode, AgentNodeContact
 from vonk_control.repeated_evidence_contract import RepeatedEvidence
@@ -107,19 +108,31 @@ def record_observation_delivery(
     _forget_loaded(session, node_id)
 
 
-def lock_contact(session: Session, node_id: str) -> AgentNodeContact | None:
-    """Return the node's contact row for a read-modify-write of its evidence.
+def read_contact_evidence(
+    session: Session, node_id: str
+) -> tuple[AgentNodeContact, str | None] | None:
+    """Return the node's contact row and its raw JSON evidence snapshot.
 
-    Creates the row if absent and locks only that row: contact writers of the
-    same Spark serialize on it, admission and publication never touch it.
+    Creates the row if absent without taking a row lock; writers commit with
+    ``replace_contact_evidence`` predicated on the observed raw snapshot.
     An unknown Spark has no contact row.
     """
     if session.get(AgentNode, node_id) is None:
         return None
     ensure_contact(session, node_id)
-    return session.get(
-        AgentNodeContact, node_id, with_for_update=True, populate_existing=True
-    )
+    row = session.execute(
+        select(
+            AgentNodeContact,
+            cast(AgentNodeContact.contact_repeated_evidence, Text).label(
+                "raw_evidence"
+            ),
+        )
+        .where(AgentNodeContact.node_id == node_id)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if row is None:
+        return None
+    return row[0], row[1]
 
 
 def ensure_contact(session: Session, node_id: str) -> None:
@@ -141,11 +154,28 @@ def retire_contact(session: Session, node_id: str) -> None:
     _forget_loaded(session, node_id)
 
 
-def store_contact_evidence(
-    contact: AgentNodeContact, evidence: list[RepeatedEvidence]
-) -> None:
-    """Replace the repeated contact evidence of a row ``lock_contact`` returned."""
-    contact.contact_repeated_evidence = evidence or None
+def replace_contact_evidence(
+    session: Session,
+    node_id: str,
+    *,
+    expected_raw: str | None,
+    evidence: list[RepeatedEvidence],
+) -> bool:
+    """Conditionally replace repeated contact evidence without a row lock."""
+    expected = (
+        AgentNodeContact.contact_repeated_evidence.is_(None)
+        if expected_raw is None
+        else cast(AgentNodeContact.contact_repeated_evidence, Text) == expected_raw
+    )
+    updated = conditional_update(
+        session,
+        update(AgentNodeContact)
+        .where(AgentNodeContact.node_id == node_id, expected)
+        .values(contact_repeated_evidence=evidence or None),
+    )
+    if updated:
+        _forget_loaded(session, node_id)
+    return updated
 
 
 def last_seen(node: AgentNode) -> datetime | None:
