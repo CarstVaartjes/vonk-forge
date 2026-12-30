@@ -85,16 +85,36 @@ class FleetProfileService:
                 # Already ended, already cancelling, or gone: nothing to cancel.
                 continue
 
-        # The one profile lock a load also takes closes the load-vs-delete
-        # race; contention is the existing busy answer, retried by the caller.
+        # Claim the profile row with a conditional revision bump so deletion
+        # serializes against concurrent saves and loads without ``FOR UPDATE``;
+        # contention hits ``admission_lock_timeout_ms`` (55P03) and is retried.
         with self._admission_session(actor) as session:
             set_admission_timeout(session)
-            row = session.get(
-                FleetProfile, profile_id, with_for_update={"nowait": True}
-            )
+            row = session.get(FleetProfile, profile_id)
             if row is None:
                 return FleetProfileDeletion(number=number, outcome="already-gone")
             _stale(expected_revision, row.revision)
+            current_revision = row.revision
+            claimed = session.execute(
+                update(FleetProfile)
+                .where(
+                    FleetProfile.id == profile_id,
+                    FleetProfile.revision == current_revision,
+                )
+                .values(revision=FleetProfile.revision + 1)
+                .returning(FleetProfile.id)
+            ).scalar_one_or_none()
+            if claimed is None:
+                latest = session.get(FleetProfile, profile_id, populate_existing=True)
+                if latest is None:
+                    return FleetProfileDeletion(number=number, outcome="already-gone")
+                if expected_revision is not None:
+                    _stale(expected_revision, latest.revision)
+                raise FleetProfileRevisionConflict(
+                    f"profile revision conflict: expected {current_revision}, "
+                    f"current {latest.revision}",
+                    reason=InvalidRequestReason.CONFLICT,
+                )
             unfinished = session.scalar(
                 select(FleetProfileApplication.id)
                 .where(
@@ -104,6 +124,7 @@ class FleetProfileService:
                 .limit(1)
             )
             if unfinished is not None:
+                session.rollback()
                 return FleetProfileDeletion(number=number, outcome="cancelling")
             # The selection row owns the generation Sparks fence clock and swap
             # on: it is kept, its pointer clears and the generation advances so
