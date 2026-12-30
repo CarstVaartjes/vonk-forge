@@ -270,10 +270,6 @@ def test_model_cache_operations_use_optimistic_writes_not_row_locks() -> None:
     )
 
 
-def job_locks(source: str) -> list[int]:
-    return _optimistic_model_locks(source, model="Job", table="jobs")
-
-
 def test_recipe_image_availability_jobs_use_optimistic_writes_not_row_locks() -> None:
     package = SRC / "recipe_image_availability"
     locks = {
