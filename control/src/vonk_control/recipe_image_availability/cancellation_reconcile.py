@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
 from vonk_agent_protocol.lifecycle_vocabulary import LifecycleState
@@ -20,6 +21,7 @@ from vonk_control.lifecycle.evidence import Residue
 from vonk_control.model_cache.errors import ModelCacheError
 from vonk_control.models.jobs import Job
 from vonk_control.operations.contract import AvailabilityOperationFailure
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     OPERATION_KIND,
     RecipeImageAvailabilityClaim,
@@ -68,45 +70,47 @@ def _release_cancelled_claim(
         if reference is not None
         else nullcontext()
     )
+
+    def release(session: Session) -> bool:
+        operation = session.scalar(
+            select(Job)
+            .where(Job.id == claim.operation_id, Job.kind == OPERATION_KIND)
+            .execution_options(populate_existing=True)
+        )
+        payload = self._payload(operation) if operation is not None else None
+        if (
+            operation is None
+            or not isinstance(payload, AvailabilityJobPayload)
+            or operation.state not in job_states.words(LifecycleState.OBSERVING)
+            or operation.current_attempt != claim.execution_attempt
+            or payload.claim_owner != claim.claim_owner
+            or payload.removal_fence is not None
+            or self._stored_cancellation(operation) is None
+        ):
+            return False
+        payload = self._payload(operation)
+        if isinstance(payload, Residue):
+            return False
+        try:
+            latest_reference = self._image_reference_intent_for_claim(payload, claim)
+        except _AvailabilityClaimLost:
+            return False
+        if latest_reference != reference:
+            # A publisher may have entered its guarded callback
+            # after our snapshot. Let the next pass claim its exact
+            # archive lock before releasing the owner.
+            return False
+        payload = payload.model_copy(update={"image_reference_intent": None})
+        payload = payload.model_copy(update={"claim_owner": None})
+        payload = payload.model_copy(update={"claim_until": None})
+        operation.payload = serialize_json_value(payload)
+        operation.updated_at = self._clock()
+        operation.version += 1
+        return True
+
     try:
-        with lock, self._sessions.begin() as session:
-            operation = session.scalar(
-                select(Job)
-                .where(Job.id == claim.operation_id, Job.kind == OPERATION_KIND)
-                .with_for_update(nowait=True)
-                .execution_options(populate_existing=True)
-            )
-            payload = self._payload(operation) if operation is not None else None
-            if (
-                operation is None
-                or not isinstance(payload, AvailabilityJobPayload)
-                or operation.state not in job_states.words(LifecycleState.OBSERVING)
-                or operation.current_attempt != claim.execution_attempt
-                or payload.claim_owner != claim.claim_owner
-                or payload.removal_fence is not None
-                or self._stored_cancellation(operation) is None
-            ):
-                return False
-            payload = self._payload(operation)
-            if isinstance(payload, Residue):
-                return False
-            try:
-                latest_reference = self._image_reference_intent_for_claim(
-                    payload, claim
-                )
-            except _AvailabilityClaimLost:
-                return False
-            if latest_reference != reference:
-                # A publisher may have entered its guarded callback
-                # after our snapshot. Let the next pass claim its exact
-                # archive lock before releasing the owner.
-                return False
-            payload = payload.model_copy(update={"image_reference_intent": None})
-            payload = payload.model_copy(update={"claim_owner": None})
-            payload = payload.model_copy(update={"claim_until": None})
-            operation.payload = serialize_json_value(payload)
-            operation.updated_at = self._clock()
-            return True
+        with lock:
+            outcome = transition(self._sessions, release)
     except RuntimeImagePreparationError as error:
         if error.code == RuntimeImageCode.PUBLICATION_CONTENDED:
             return False
@@ -115,6 +119,9 @@ def _release_cancelled_claim(
         if getattr(error.orig, "sqlstate", None) == "55P03":
             return False
         raise
+    if isinstance(outcome, Stale):
+        return False
+    return outcome.value
 
 
 def _reconcile_availability_cancellation(
@@ -126,7 +133,9 @@ def _reconcile_availability_cancellation(
     except SecurityRefusalError as error:
         # Authority denial ends this exact cancellation, without authorizing a
         # child effect or treating unobserved remote capacity as released.
-        with self._sessions.begin() as session:
+        observed_error = error
+
+        def fail_observing(session: Session) -> bool:
             operation = session.scalar(
                 select(Job)
                 .where(
@@ -134,33 +143,39 @@ def _reconcile_availability_cancellation(
                     Job.kind == OPERATION_KIND,
                     Job.state == LifecycleState.OBSERVING.value,
                 )
-                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
             )
-            if operation is not None:
-                payload = self._payload(operation)
-                self._lifecycle.fail(
-                    operation,
-                    self._clock(),
-                    Disposition.FAIL,
-                    reason=_failure_detail(error),
-                )
-                if isinstance(payload, AvailabilityJobPayload):
-                    operation.payload = serialize_json_value(
-                        payload.model_copy(
-                            update={
-                                "claim_owner": None,
-                                "claim_until": None,
-                                "image_reference_intent": None,
-                                "failure": AvailabilityOperationFailure(
-                                    code=_failure_code(error),
-                                    detail=_failure_detail(error),
-                                    retryable=False,
-                                    recovery_actions=[],
-                                ),
-                            }
-                        )
+            if operation is None:
+                return False
+            payload = self._payload(operation)
+            self._lifecycle.fail(
+                operation,
+                self._clock(),
+                Disposition.FAIL,
+                reason=_failure_detail(observed_error),
+            )
+            if isinstance(payload, AvailabilityJobPayload):
+                operation.payload = serialize_json_value(
+                    payload.model_copy(
+                        update={
+                            "claim_owner": None,
+                            "claim_until": None,
+                            "image_reference_intent": None,
+                            "failure": AvailabilityOperationFailure(
+                                code=_failure_code(observed_error),
+                                detail=_failure_detail(observed_error),
+                                retryable=False,
+                                recovery_actions=[],
+                            ),
+                        }
                     )
-                changed = True
+                )
+            operation.version += 1
+            return True
+
+        outcome = transition(self._sessions, fail_observing)
+        if not isinstance(outcome, Stale) and outcome.value:
+            changed = True
     except (
         UnknownOutcomeError,
         ModelCacheError,
@@ -189,27 +204,33 @@ def _end_spent_cancellation(
     """
 
     now = self._clock()
+
+    def end_spent(session: Session) -> bool:
+        current = session.scalar(
+            select(Job)
+            .where(Job.id == operation_id, Job.kind == OPERATION_KIND)
+            .execution_options(populate_existing=True)
+        )
+        if current is None or current.state not in job_states.words(
+            LifecycleState.OBSERVING
+        ):
+            return False
+        row = self._lifecycle.lifecycle(current, now)
+        if row.observe_count < STOP_BUDGET:
+            return False
+        ended = self._lifecycle.settle_cancel(current, now, outstanding=True)
+        current.version += 1
+        return ended.terminal
+
     try:
-        with self._sessions.begin() as session:
-            current = session.scalar(
-                select(Job)
-                .where(Job.id == operation_id, Job.kind == OPERATION_KIND)
-                .with_for_update(nowait=True)
-                .execution_options(populate_existing=True)
-            )
-            if current is None or current.state not in job_states.words(
-                LifecycleState.OBSERVING
-            ):
-                return False
-            row = self._lifecycle.lifecycle(current, now)
-            if row.observe_count < STOP_BUDGET:
-                return False
-            ended = self._lifecycle.settle_cancel(current, now, outstanding=True)
-            return ended.terminal
+        outcome = transition(self._sessions, end_spent)
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) == "55P03":
             return False
         raise
+    if isinstance(outcome, Stale):
+        return False
+    return outcome.value
 
 
 def _reconcile_cancellation_pass(
@@ -269,11 +290,11 @@ def _reconcile_cancellation_pass(
         return child_changed
     if model_pending or build_pending:
         return child_changed
-    with self._sessions.begin() as session:
+
+    def settle(session: Session) -> bool:
         current = session.scalar(
             select(Job)
             .where(Job.id == operation_id, Job.kind == OPERATION_KIND)
-            .with_for_update(nowait=True)
             .execution_options(populate_existing=True)
         )
         if current is None or current.state not in job_states.words(
@@ -297,7 +318,13 @@ def _reconcile_cancellation_pass(
             return child_changed
         self._lifecycle.settle_cancel(current, now, outstanding=False)
         current.status_reason = cancellation.reason
+        current.version += 1
         return True
+
+    outcome = transition(self._sessions, settle)
+    if isinstance(outcome, Stale):
+        return child_changed
+    return outcome.value
 
 
 def claim_update(

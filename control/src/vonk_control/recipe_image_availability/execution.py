@@ -38,6 +38,7 @@ from vonk_control.operations.contract import (
     AvailabilityOperationFailure,
     AvailabilityRecoveryAction,
 )
+from vonk_control.optimistic import Stale, transition
 from vonk_control.recipe_image_availability.contracts import (
     OPERATION_KIND,
     SCHEMA_VERSION,
@@ -125,7 +126,6 @@ def _claim_operation(
     operation = session.scalar(
         select(Job)
         .where(Job.id == claim.operation_id)
-        .with_for_update(skip_locked=True)
         .execution_options(populate_existing=True)
     )
     payload = self._payload(operation) if operation is not None else None
@@ -179,20 +179,31 @@ def _run(
     self: RecipeImageAvailabilityService, claim: RecipeImageAvailabilityClaim
 ) -> None:
     operation_id = claim.operation_id
-    with self._sessions.begin() as session:
+
+    def claim_initial(
+        session: Session,
+    ) -> tuple[AvailabilityJobPayload, str, str] | Residue | None:
         operation = self._claim_operation(session, claim)
-        claimed = None
-        if operation is not None:
-            payload = self._payload(operation)
-            if isinstance(payload, Residue):
-                return
-            claimed = (payload, operation.actor, operation.request_id)
-            operation.updated_at = self._clock()
-            self._set_progress(
-                operation,
-                "prepare",
-                total_bytes=_known_total(payload.runtime),
-            )
+        if operation is None:
+            return None
+        payload = self._payload(operation)
+        if isinstance(payload, Residue):
+            return payload
+        operation.updated_at = self._clock()
+        self._set_progress(
+            operation,
+            "prepare",
+            total_bytes=_known_total(payload.runtime),
+        )
+        operation.version += 1
+        return payload, operation.actor, operation.request_id
+
+    claimed_outcome = transition(self._sessions, claim_initial)
+    if isinstance(claimed_outcome, Stale):
+        return
+    claimed = claimed_outcome.value
+    if isinstance(claimed, Residue):
+        return
     if claimed is None:
         self._release_cancelled_claim(claim)
         self._reconcile_availability_cancellation(operation_id)
@@ -294,7 +305,8 @@ def _run(
             build_id=receipt.build_id,
             model_child=model_child,
         )
-        with self._removal_lock, self._sessions.begin() as session:
+
+        def complete(session: Session) -> None:
             operation = self._require_claim(session, claim)
             operation.result = serialize_json_value(result)
             self._lifecycle.succeed(operation, self._clock())
@@ -320,6 +332,12 @@ def _run(
                 total_bytes=receipt.image_bytes,
                 completed_bytes=receipt.image_bytes,
             )
+            operation.version += 1
+
+        with self._removal_lock:
+            completed = transition(self._sessions, complete)
+        if isinstance(completed, Stale):
+            raise _AvailabilityClaimLost
     except _AvailabilityClaimLost:
         return
     except UnknownOutcomeError as error:
@@ -475,7 +493,8 @@ def _update_model_progress(
     child: AvailabilityModelChild,
 ) -> bool:
     child_id = child.id
-    with self._sessions.begin() as session:
+
+    def update(session: Session) -> tuple[bool, bool]:
         model_operation = session.scalar(
             select(ModelCacheOperation)
             .where(ModelCacheOperation.id == child_id)
@@ -492,7 +511,6 @@ def _update_model_progress(
         operation = session.scalar(
             select(Job)
             .where(Job.id == claim.operation_id, Job.kind == OPERATION_KIND)
-            .with_for_update(nowait=True)
             .execution_options(populate_existing=True)
         )
         payload = self._payload(operation) if operation is not None else None
@@ -522,7 +540,7 @@ def _update_model_progress(
             )
         payload = self._payload(operation)
         if isinstance(payload, Residue):
-            return False
+            return True, False
         payload = payload.model_copy(update={"model_child": child})
         if child.state in model_cache_states.ACTIVE:
             # The download works for this preparation under its own stall
@@ -532,9 +550,16 @@ def _update_model_progress(
             )
         operation.payload = serialize_json_value(payload)
         operation.updated_at = self._clock()
+        operation.version += 1
         # Keep image progress separate. The view aggregates the two
         # durable members exactly once.
-        return not cancelling
+        return True, not cancelling
+
+    outcome = transition(self._sessions, update)
+    if isinstance(outcome, Stale):
+        raise _AvailabilityClaimLost
+    _, result = outcome.value
+    return result
 
 
 def _model_child_has_cancel_intent(operation: ModelCacheOperation) -> bool:
@@ -552,7 +577,7 @@ def _model_child_has_cancel_intent(operation: ModelCacheOperation) -> bool:
 def _defer_for_model(
     self: RecipeImageAvailabilityService, claim: RecipeImageAvailabilityClaim
 ) -> None:
-    with self._sessions.begin() as session:
+    def defer(session: Session) -> None:
         operation = self._require_claim(session, claim)
         now = self._clock()
         payload = self._payload(operation)
@@ -574,3 +599,8 @@ def _defer_for_model(
             ],
         )
         operation.payload = serialize_json_value(payload)
+        operation.version += 1
+
+    outcome = transition(self._sessions, defer)
+    if isinstance(outcome, Stale):
+        raise _AvailabilityClaimLost
