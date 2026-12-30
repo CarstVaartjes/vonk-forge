@@ -30,12 +30,8 @@ from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control import agent_operation_states
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    AdmissionRowLock,
     ConstraintReplay,
-    acquire_admission_keys,
     is_admission_contention,
-    lock_admission_rows,
-    node_admission_key,
 )
 from vonk_control.agent_jobs.retirement import release_owned_reservations_in_session
 from vonk_control.agent_jobs.service import AgentJobService
@@ -59,6 +55,7 @@ from vonk_control.models.execution import (
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.own_cleanup import CLEANUP_KINDS
 from vonk_control.recipe_operations.constants import (
     _MANIFEST_BOUND_KINDS,
@@ -230,26 +227,14 @@ class PersistenceMixin:
         load on its Sparks runs alongside it and never refuses it.
         """
 
-        try:
-            target_nodes = tuple(
-                lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "workload-target-nodes",
-                            AgentNode,
-                            select(AgentNode).where(AgentNode.node_id.in_(targets)),
-                        ),
-                    ),
-                ).get("workload-target-nodes", ())
+        target_nodes = tuple(
+            session.scalars(
+                select(AgentNode)
+                .where(AgentNode.node_id.in_(targets))
+                .order_by(AgentNode.node_id)
+                .execution_options(populate_existing=True)
             )
-        except AdmissionLockBusy as error:
-            if kind == WireAgentOperation.RECIPE_INSTALL.value:
-                raise InstallAdmissionBusy(
-                    InstallAdmissionCode.CAPACITY_BUSY,
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                ) from error
-            raise RunAdmissionBusy("run capacity writer is busy") from error
+        )
         if tuple(node.node_id for node in target_nodes) != tuple(targets):
             raise RecipeRequestInvalid("workload intent target disappeared")
         if (
@@ -366,176 +351,27 @@ class PersistenceMixin:
             {node_id for _operation_id, node_id, _payload in sum(phase_groups, ())}
         )
         try:
-            acquire_admission_keys(
-                session,
-                tuple(node_admission_key(node_id) for node_id in targets),
-                holder="recipe-operation",
-            )
-        except AdmissionLockBusy as error:
-            if kind == WireAgentOperation.RECIPE_INSTALL.value:
-                raise InstallAdmissionBusy(
-                    InstallAdmissionCode.CAPACITY_BUSY,
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                ) from error
-            raise RunAdmissionBusy("run capacity writer is busy") from error
-        existing = service._idempotent_job_in_session(
-            session,
-            request_id,
-            kind,
-            plan_digest,
-            owner_kind=owner_kind,
-            owner_id=owner_id,
-        )
-        if existing is not None:
-            if adopt_stop_parent is None:
-                return existing
-            if (
-                kind != WireAgentOperation.RECIPE_STOP.value
-                or existing.id != adopt_stop_parent.id
-                or existing.state != LifecycleState.RUNNING.value
-                or (
-                    getattr(
-                        read_row_column(existing, "payload"), "execution_mode", None
-                    )
-                    != "one-shot-jobs"
-                    and service._service_stop_document(existing).service_stop_review
-                    is None
-                )
-                or getattr(_recorded_parent(existing), "phases", None) is not None
-                or existing.targets != targets
-                or getattr(_recorded_parent(existing), "workload_intent_ordinal", None)
-                != workload_intent_ordinal
-                or session.scalar(
-                    select(AgentOperation.id).where(
-                        AgentOperation.parent_job_id == existing.id
-                    )
-                )
-                is not None
-            ):
-                raise RecipeRequestInvalid("accepted logical Stop identity changed")
-            job_id = existing.id
-        if kind in _WORKLOAD_INTENT_KINDS:
-            # Only a standalone request admits a new intent. A child carries
-            # its parent's exact ordinal and may not capture newer authority.
-            workload_intent_ordinal = service._admit_workload_intent(
-                session,
-                kind=kind,
-                targets=targets,
-                workload_intent_ordinal=workload_intent_ordinal,
-                now=now,
-                supersede=unattended_guard is None,
-                accepted=adopt_stop_parent is not None,
-            )
-            if unattended_guard is not None:
-                # The target Spark rows are locked now, so a load admitted
-                # before this point is visible to the guard and one admitted
-                # after it waits for this transaction.
-                unattended_guard(session)
-        job_document = {
-            "schema_version": 1,
-            "owner_kind": owner_kind,
-            "owner_id": owner_id,
-            "plan_digest": plan_digest,
-        }
-        if workload_intent_ordinal is not None:
-            if type(workload_intent_ordinal) is not int or workload_intent_ordinal < 1:
-                raise RecipeRequestInvalid("workload intent ordinal is invalid")
-            job_document["workload_intent_ordinal"] = workload_intent_ordinal
-        if phases is not None:
-            job_document["phases"] = [
-                [
-                    {
-                        "operation_id": operation_id,
-                        "node_id": node_id,
-                        "payload": json.loads(canonical_message(payload)),
-                    }
-                    for operation_id, node_id, payload in group
-                ]
-                for group in phase_groups
-            ]
-        context: RecipeOperationContext | None = None
-        if job_context is not None:
-            context = RecipeOperationContext.model_validate_json(
-                canonical_message(job_context)
-            )
-            job_document.update(
-                (
-                    (name, value)
-                    for name, value in require_mapping(
-                        controller_recipe_document(context), "recipe context"
-                    ).items()
-                    if value is not None
-                )
-            )
-        parent_model = _RECIPE_PARENT_READERS[kind]
-        parent = parent_model.validate_json(canonical_message(job_document))
-        job_document = dict(
-            require_mapping(controller_recipe_document(parent), "recipe parent")
-        )
-        # A formatted timestamp binds its spelling as well as its instant.
-        if context is not None and context.start_deadline is not None:
-            job_document["start_deadline"] = context.start_deadline
-        if kind in {
-            WireAgentOperation.RECIPE_INSTALL.value,
-            WireAgentOperation.RECIPE_START.value,
-        }:
-            try:
-                for _node_id, payload in flattened:
-                    # A missing or non-mapping plan is refused by the validator
-                    # itself (``CompiledExecutionPlanError``).
-                    launch = read_stored_model(
-                        RecipeInstallPayload
-                        if kind == WireAgentOperation.RECIPE_INSTALL.value
-                        else RecipeStartPayload,
-                        canonical_message(payload),
-                        from_json=True,
-                    )
-                    validate_compiled_launch_payload(launch.compiled_execution_plan)
-            except (CompiledExecutionPlanError, TypeError, ValueError) as error:
-                raise RecipeRequestInvalid(
-                    f"compiled execution plan is invalid: {error}"
-                ) from None
-            if len(canonical_message(job_document)) > MAX_COMPILED_EXECUTION_PLAN_BYTES:
-                raise RecipeRequestInvalid("recipe operation job payload is too large")
-        job = new_recipe_job(
-            id=job_id,
-            request_id=request_id,
-            kind=kind,
-            state=LifecycleState.RUNNING.value,
-            actor=actor,
-            authority_revision=authority_digest.removeprefix("sha256:"),
-            targets=targets,
-            payload_digest=hashlib.sha256(canonical_message(parent)).hexdigest(),
-            payload=job_document,
-            created_at=now,
-            updated_at=now,
-        )
-        if existing is not None:
-            existing.payload = job_document
-            existing.payload_digest = job.payload_digest
-            existing.authority_revision = job.authority_revision
-            existing.status_reason = None
-            existing.updated_at = now
-            job = existing
-        try:
-            if existing is None:
-                job = service._insert_job(session, job)
-            session.flush()
-            for operation_id, node_id, payload in phase_groups[0]:
-                service._agent_jobs.enqueue_in_session(
+            with node_capacity_admission(session, targets, holder="recipe-operation"):
+                return _queue_in_capacity_scope(
+                    service,
                     session,
-                    job_id,
-                    node_id,
-                    kind,
-                    authority_digest.removeprefix("sha256:"),
-                    json.loads(
-                        canonical_message(
-                            _RECIPE_WIRE_PAYLOAD_MODELS[kind].model_validate_json(
-                                canonical_message(payload)
-                            )
-                        )
-                    ),
-                    operation_id=operation_id,
+                    job_id=job_id,
+                    kind=kind,
+                    owner_kind=owner_kind,
+                    owner_id=owner_id,
+                    plan_digest=plan_digest,
+                    actor=actor,
+                    request_id=request_id,
+                    flattened=flattened,
+                    phase_groups=phase_groups,
+                    targets=targets,
+                    phases=phases,
+                    authority_digest=authority_digest,
+                    now=now,
+                    job_context=job_context,
+                    workload_intent_ordinal=workload_intent_ordinal,
+                    unattended_guard=unattended_guard,
+                    adopt_stop_parent=adopt_stop_parent,
                 )
         except AdmissionLockBusy as error:
             if kind == WireAgentOperation.RECIPE_INSTALL.value:
@@ -553,7 +389,6 @@ class PersistenceMixin:
                     reason=WaitReason.OBSERVATION_UNAVAILABLE,
                 ) from error
             raise RunAdmissionBusy("run capacity writer is busy") from error
-        return job
 
     def _view(self, job: Job, *, session: Session | None = None) -> RecipeOperationView:
         service = typing_cast("RecipeOperationService", self)
@@ -643,3 +478,183 @@ class PersistenceMixin:
         ):
             reservation.state = ReservationState.RELEASED
             reservation.released_at = now
+
+
+def _queue_in_capacity_scope(
+    service: RecipeOperationService,
+    session: Session,
+    *,
+    job_id: str,
+    kind: str,
+    owner_kind: str,
+    owner_id: str,
+    plan_digest: str,
+    actor: str,
+    request_id: str,
+    flattened: Sequence[tuple[str, object]],
+    phase_groups: Sequence[Sequence[tuple[str, str, object]]],
+    targets: list[str],
+    phases: Sequence[Sequence[tuple[str, object]]] | None,
+    authority_digest: str,
+    now: datetime,
+    job_context: object | None,
+    workload_intent_ordinal: int | None,
+    unattended_guard: Callable[[Session], None] | None,
+    adopt_stop_parent: Job | None,
+) -> Job:
+    existing = service._idempotent_job_in_session(
+        session,
+        request_id,
+        kind,
+        plan_digest,
+        owner_kind=owner_kind,
+        owner_id=owner_id,
+    )
+    if existing is not None:
+        if adopt_stop_parent is None:
+            return existing
+        if (
+            kind != WireAgentOperation.RECIPE_STOP.value
+            or existing.id != adopt_stop_parent.id
+            or existing.state != LifecycleState.RUNNING.value
+            or (
+                getattr(read_row_column(existing, "payload"), "execution_mode", None)
+                != "one-shot-jobs"
+                and service._service_stop_document(existing).service_stop_review is None
+            )
+            or getattr(_recorded_parent(existing), "phases", None) is not None
+            or existing.targets != targets
+            or getattr(_recorded_parent(existing), "workload_intent_ordinal", None)
+            != workload_intent_ordinal
+            or session.scalar(
+                select(AgentOperation.id).where(
+                    AgentOperation.parent_job_id == existing.id
+                )
+            )
+            is not None
+        ):
+            raise RecipeRequestInvalid("accepted logical Stop identity changed")
+        job_id = existing.id
+    if kind in _WORKLOAD_INTENT_KINDS:
+        # Only a standalone request admits a new intent. A child carries
+        # its parent's exact ordinal and may not capture newer authority.
+        workload_intent_ordinal = service._admit_workload_intent(
+            session,
+            kind=kind,
+            targets=targets,
+            workload_intent_ordinal=workload_intent_ordinal,
+            now=now,
+            supersede=unattended_guard is None,
+            accepted=adopt_stop_parent is not None,
+        )
+        if unattended_guard is not None:
+            # The target Sparks are inside the capacity CAS scope now, so a load
+            # admitted before this point is visible to the guard and one racing
+            # it fails CAS and re-plans.
+            unattended_guard(session)
+    job_document = {
+        "schema_version": 1,
+        "owner_kind": owner_kind,
+        "owner_id": owner_id,
+        "plan_digest": plan_digest,
+    }
+    if workload_intent_ordinal is not None:
+        if type(workload_intent_ordinal) is not int or workload_intent_ordinal < 1:
+            raise RecipeRequestInvalid("workload intent ordinal is invalid")
+        job_document["workload_intent_ordinal"] = workload_intent_ordinal
+    if phases is not None:
+        job_document["phases"] = [
+            [
+                {
+                    "operation_id": operation_id,
+                    "node_id": node_id,
+                    "payload": json.loads(canonical_message(payload)),
+                }
+                for operation_id, node_id, payload in group
+            ]
+            for group in phase_groups
+        ]
+    context: RecipeOperationContext | None = None
+    if job_context is not None:
+        context = RecipeOperationContext.model_validate_json(
+            canonical_message(job_context)
+        )
+        job_document.update(
+            (
+                (name, value)
+                for name, value in require_mapping(
+                    controller_recipe_document(context), "recipe context"
+                ).items()
+                if value is not None
+            )
+        )
+    parent_model = _RECIPE_PARENT_READERS[kind]
+    parent = parent_model.validate_json(canonical_message(job_document))
+    job_document = dict(
+        require_mapping(controller_recipe_document(parent), "recipe parent")
+    )
+    # A formatted timestamp binds its spelling as well as its instant.
+    if context is not None and context.start_deadline is not None:
+        job_document["start_deadline"] = context.start_deadline
+    if kind in {
+        WireAgentOperation.RECIPE_INSTALL.value,
+        WireAgentOperation.RECIPE_START.value,
+    }:
+        try:
+            for _node_id, payload in flattened:
+                # A missing or non-mapping plan is refused by the validator
+                # itself (``CompiledExecutionPlanError``).
+                launch = read_stored_model(
+                    RecipeInstallPayload
+                    if kind == WireAgentOperation.RECIPE_INSTALL.value
+                    else RecipeStartPayload,
+                    canonical_message(payload),
+                    from_json=True,
+                )
+                validate_compiled_launch_payload(launch.compiled_execution_plan)
+        except (CompiledExecutionPlanError, TypeError, ValueError) as error:
+            raise RecipeRequestInvalid(
+                f"compiled execution plan is invalid: {error}"
+            ) from None
+        if len(canonical_message(job_document)) > MAX_COMPILED_EXECUTION_PLAN_BYTES:
+            raise RecipeRequestInvalid("recipe operation job payload is too large")
+    job = new_recipe_job(
+        id=job_id,
+        request_id=request_id,
+        kind=kind,
+        state=LifecycleState.RUNNING.value,
+        actor=actor,
+        authority_revision=authority_digest.removeprefix("sha256:"),
+        targets=targets,
+        payload_digest=hashlib.sha256(canonical_message(parent)).hexdigest(),
+        payload=job_document,
+        created_at=now,
+        updated_at=now,
+    )
+    if existing is not None:
+        existing.payload = job_document
+        existing.payload_digest = job.payload_digest
+        existing.authority_revision = job.authority_revision
+        existing.status_reason = None
+        existing.updated_at = now
+        job = existing
+    if existing is None:
+        job = service._insert_job(session, job)
+    session.flush()
+    for operation_id, node_id, payload in phase_groups[0]:
+        service._agent_jobs.enqueue_in_session(
+            session,
+            job_id,
+            node_id,
+            kind,
+            authority_digest.removeprefix("sha256:"),
+            json.loads(
+                canonical_message(
+                    _RECIPE_WIRE_PAYLOAD_MODELS[kind].model_validate_json(
+                        canonical_message(payload)
+                    )
+                )
+            ),
+            operation_id=operation_id,
+        )
+    return job

@@ -23,13 +23,9 @@ from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode
 from vonk_agent_protocol.wire_model import canonical_message
 from vonk_control.admission_locking import (
     AdmissionLockBusy,
-    AdmissionRowLock,
     ConstraintReplay,
-    acquire_admission_keys,
     admission_attempts,
     admission_wait_exhausted,
-    lock_admission_rows,
-    node_admission_key,
 )
 from vonk_control.agent_jobs.predicates import _JsonFlagIsTrue
 from vonk_control.jobs import states as job_states
@@ -41,9 +37,8 @@ from vonk_control.jobs.documents import (
 from vonk_control.lifecycle.evidence import BookkeepingReason, retire_as_unknown
 from vonk_control.lifecycle.image_availability import PrebuiltImageAdapter
 from vonk_control.models.cache import RecipeBuild
-from vonk_control.models.catalog import CatalogDocumentRevision
-from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.owner_liveness import OwnerKind, issued_for, live_build_job
 from vonk_control.prebuilt_images import policy_prebuilt_reference
 from vonk_control.recipe_builds.cancellation import (
@@ -186,232 +181,26 @@ class BuildMixin:
                         return service._view(succeeded)
             return existing
         now = service._clock()
-        with service._sessions.begin() as session:
-            try:
-                acquire_admission_keys(
-                    session,
-                    (node_admission_key(plan.builder_node_id),),
-                    holder="recipe-operation",
-                )
-                locked = lock_admission_rows(
-                    session,
-                    (
-                        AdmissionRowLock(
-                            "build-builder-node",
-                            AgentNode,
-                            select(AgentNode).where(
-                                AgentNode.node_id == plan.builder_node_id
-                            ),
-                        ),
-                        AdmissionRowLock(
-                            "build-recipe-revision",
-                            CatalogDocumentRevision,
-                            select(CatalogDocumentRevision).where(
-                                CatalogDocumentRevision.id == plan.recipe_revision_id
-                            ),
-                        ),
-                        AdmissionRowLock(
-                            "build-recipe-build",
-                            RecipeBuild,
-                            select(RecipeBuild).where(RecipeBuild.id == plan.build_id),
-                        ),
-                    ),
-                )
-            except AdmissionLockBusy as error:
-                raise RecipeBuildAdmissionBusy from error
-            build = next(iter(locked["build-recipe-build"]), None)
-
-            # A parent-owned build must revalidate its exact execution claim
-            # in the same transaction that accepts the child. The guard does
-            # SQL work only and retains its parent fence through this commit.
-            if admission_guard is not None:
-                admission_guard(session)
-            if (
-                build is not None
-                and build.state == RecipeBuildState.SUCCEEDED.value
-                and not force
-                and build.build_input_sha256 == plan.build_input_sha256
-                and build.builder_node_id == plan.builder_node_id
+        try:
+            with (
+                service._sessions.begin() as session,
+                node_capacity_admission(
+                    session, (plan.builder_node_id,), holder="recipe-operation"
+                ),
             ):
-                succeeded = service._successful_build_job_in_session(
-                    session, build.id, build.build_input_sha256
-                )
-                receipt = (
-                    serialize_json_value(
-                        _recorded_result_document(
-                            WireAgentOperation.RECIPE_BUILD.value,
-                            read_row_column(succeeded, "result"),
-                            subject=succeeded.id,
-                        )
-                    )
-                    if succeeded is not None
-                    else None
-                )
-                if succeeded is None or receipt is None:
-                    # The build row says succeeded but its receipt is gone: the
-                    # evidence is rebuilt by building again (the same replacement
-                    # a forced build performs), never by refusing the request.
-                    retire_as_unknown(
-                        "recipe.build-receipt",
-                        build.id,
-                        BookkeepingReason.ROW_INCOMPLETE,
-                        "succeeded build has no successful receipt",
-                    )
-                    force = True
-                else:
-                    replay = new_recipe_job(
-                        id=str(uuid.uuid4()),
-                        request_id=request_id,
-                        kind=succeeded.kind,
-                        state=LifecycleState.SUCCEEDED.value,
-                        actor=actor,
-                        authority_revision=succeeded.authority_revision,
-                        targets=list(succeeded.targets),
-                        payload_digest=succeeded.payload_digest,
-                        payload=controller_recipe_document(
-                            RecipeBuildParent.model_validate_json(
-                                canonical_message(read_row_column(succeeded, "payload"))
-                            ).model_copy(update={"build_intent": intent})
-                        ),
-                        result=receipt,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                    session.add(replay)
-                    session.flush()
-                    return service._view(replay)
-            # Reusing a verified receipt above needs no new execution capacity.
-            # A new attempt must wait for the cancelled executor's cleanup.
-            cancelling = session.scalar(
-                select(Job).where(
-                    Job.kind == WireAgentOperation.RECIPE_BUILD.value,
-                    issued_for(OwnerKind.RECIPE_BUILD, plan.build_id),
-                    Job.state.in_(job_states.LIVE),
-                    _JsonFlagIsTrue(Job.result, "cancel_requested").is_(True),
-                )
-            )
-            if cancelling is not None:
-                build_cancellation(cancelling)
-                raise RecipeRetryLater(
-                    f"{RecipeBuildCode.CANCELLATION_PENDING}: waiting for the "
-                    f"Spark cleanup of cancelled build job {cancelling.id}",
-                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                )
-            if (
-                build is None
-                or build.build_input_sha256 != plan.build_input_sha256
-                or build.builder_node_id != plan.builder_node_id
-            ):
-                raise RecipeRequestInvalid(
-                    "recipe build preview is stale",
-                    reason=InvalidRequestReason.SUPERSEDED,
-                )
-            if (
-                force and build.state == RecipeBuildState.SUCCEEDED.value
-            ) or build.state == RecipeBuildState.BUILDING.value:
-                # A building row is owned by its live build Job. The same input
-                # adopts that Job; a row whose Job ended or is gone has no owner,
-                # so this request starts a fresh attempt. The ended Job is the
-                # fence: its attempt can no longer report into this row.
-                active = live_build_job(session, build)
-                if active is not None:
-                    if (
-                        intent.kind == "independent"
-                        and read_build_intent(active).kind == "dependency"
-                    ):
-                        # A distinct independent request cannot acquire intent
-                        # by silently borrowing a parent's pending execution.
-                        raise RecipeBuildAdmissionBusy
-                    return service._view(active)
-                service._release(session, "recipe-build", build.id, now)
-                job = service._start_build_in_session(
+                job = _build_in_capacity_scope(
+                    service,
                     session,
-                    build,
                     plan,
                     actor=actor,
                     request_id=request_id,
                     now=now,
-                    # Only a forced rebuild replaces a succeeded receipt.
-                    force=build.state == RecipeBuildState.SUCCEEDED.value,
+                    force=force,
                     intent=intent,
+                    admission_guard=admission_guard,
                 )
-            elif build.state == RecipeBuildState.FAILED.value:
-                previous = session.scalar(
-                    select(Job)
-                    .where(
-                        Job.kind == WireAgentOperation.RECIPE_BUILD.value,
-                        Job.state.in_(
-                            job_states.words(
-                                LifecycleState.FAILED,
-                                LifecycleState.CANCELLED,
-                            )
-                        ),
-                        Job.owner_id == build.id,
-                        Job.payload["plan_digest"].as_string()
-                        == build.build_input_sha256,
-                    )
-                    .order_by(Job.updated_at.desc())
-                    .limit(1)
-                )
-                if previous is None:
-                    # A failed build with no failed receipt: the evidence is
-                    # rebuilt by starting the build again.
-                    retire_as_unknown(
-                        "recipe.build-receipt",
-                        build.id,
-                        BookkeepingReason.ROW_INCOMPLETE,
-                        "failed build has no failed receipt",
-                    )
-                    job = service._start_build_in_session(
-                        session,
-                        build,
-                        plan,
-                        actor=actor,
-                        request_id=request_id,
-                        now=now,
-                        intent=intent,
-                    )
-                elif previous.state == LifecycleState.CANCELLED.value:
-                    cancellation = build_cancellation(previous)
-                    if cancellation is None or cancellation.cancelled is not True:
-                        raise RecipeRetryLater(
-                            f"{RecipeBuildCode.CANCELLATION_PENDING}: cancelled "
-                            f"build job {previous.id} has not settled its cleanup",
-                            reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                        )
-                    job = service._start_build_in_session(
-                        session,
-                        build,
-                        plan,
-                        actor=actor,
-                        request_id=request_id,
-                        now=now,
-                        intent=intent,
-                    )
-                else:
-                    job = service._retry_build_in_session(
-                        session,
-                        previous,
-                        actor=actor,
-                        request_id=request_id,
-                        now=now,
-                        intent=intent,
-                    )
-            elif build.state == RecipeBuildState.PLANNED.value:
-                job = service._start_build_in_session(
-                    session,
-                    build,
-                    plan,
-                    actor=actor,
-                    request_id=request_id,
-                    now=now,
-                    intent=intent,
-                )
-            else:
-                raise RecipeRequestInvalid(
-                    "recipe build preview is stale",
-                    reason=InvalidRequestReason.SUPERSEDED,
-                )
+        except AdmissionLockBusy as error:
+            raise RecipeBuildAdmissionBusy from error
         service._agent_jobs.notify_available()
         return service.get(job.id)
 
@@ -590,3 +379,210 @@ class BuildMixin:
             is not None
             else None
         )
+
+
+def _build_in_capacity_scope(
+    service: RecipeOperationService,
+    session: Session,
+    plan: RecipeBuildPlan,
+    *,
+    actor: str,
+    request_id: str,
+    now: datetime,
+    force: bool,
+    intent: RecipeBuildIntent,
+    admission_guard: Callable[[Session], None] | None,
+) -> Job:
+    build = session.scalar(
+        select(RecipeBuild)
+        .where(RecipeBuild.id == plan.build_id)
+        .execution_options(populate_existing=True)
+    )
+    # A parent-owned build must revalidate its exact execution claim
+    # in the same transaction that accepts the child. The guard does
+    # SQL work only and retains its parent fence through this commit.
+    if admission_guard is not None:
+        admission_guard(session)
+    if (
+        build is not None
+        and build.state == RecipeBuildState.SUCCEEDED.value
+        and not force
+        and build.build_input_sha256 == plan.build_input_sha256
+        and build.builder_node_id == plan.builder_node_id
+    ):
+        succeeded = service._successful_build_job_in_session(
+            session, build.id, build.build_input_sha256
+        )
+        receipt = (
+            serialize_json_value(
+                _recorded_result_document(
+                    WireAgentOperation.RECIPE_BUILD.value,
+                    read_row_column(succeeded, "result"),
+                    subject=succeeded.id,
+                )
+            )
+            if succeeded is not None
+            else None
+        )
+        if succeeded is None or receipt is None:
+            # The build row says succeeded but its receipt is gone: the
+            # evidence is rebuilt by building again (the same replacement
+            # a forced build performs), never by refusing the request.
+            retire_as_unknown(
+                "recipe.build-receipt",
+                build.id,
+                BookkeepingReason.ROW_INCOMPLETE,
+                "succeeded build has no successful receipt",
+            )
+            force = True
+        else:
+            replay = new_recipe_job(
+                id=str(uuid.uuid4()),
+                request_id=request_id,
+                kind=succeeded.kind,
+                state=LifecycleState.SUCCEEDED.value,
+                actor=actor,
+                authority_revision=succeeded.authority_revision,
+                targets=list(succeeded.targets),
+                payload_digest=succeeded.payload_digest,
+                payload=controller_recipe_document(
+                    RecipeBuildParent.model_validate_json(
+                        canonical_message(read_row_column(succeeded, "payload"))
+                    ).model_copy(update={"build_intent": intent})
+                ),
+                result=receipt,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(replay)
+            session.flush()
+            return replay
+    # Reusing a verified receipt above needs no new execution capacity.
+    # A new attempt must wait for the cancelled executor's cleanup.
+    cancelling = session.scalar(
+        select(Job).where(
+            Job.kind == WireAgentOperation.RECIPE_BUILD.value,
+            issued_for(OwnerKind.RECIPE_BUILD, plan.build_id),
+            Job.state.in_(job_states.LIVE),
+            _JsonFlagIsTrue(Job.result, "cancel_requested").is_(True),
+        )
+    )
+    if cancelling is not None:
+        build_cancellation(cancelling)
+        raise RecipeRetryLater(
+            f"{RecipeBuildCode.CANCELLATION_PENDING}: waiting for the "
+            f"Spark cleanup of cancelled build job {cancelling.id}",
+            reason=WaitReason.OBSERVATION_UNAVAILABLE,
+        )
+    if (
+        build is None
+        or build.build_input_sha256 != plan.build_input_sha256
+        or build.builder_node_id != plan.builder_node_id
+    ):
+        raise RecipeRequestInvalid(
+            "recipe build preview is stale",
+            reason=InvalidRequestReason.SUPERSEDED,
+        )
+    if (
+        force and build.state == RecipeBuildState.SUCCEEDED.value
+    ) or build.state == RecipeBuildState.BUILDING.value:
+        # A building row is owned by its live build Job. The same input
+        # adopts that Job; a row whose Job ended or is gone has no owner,
+        # so this request starts a fresh attempt. The ended Job is the
+        # fence: its attempt can no longer report into this row.
+        active = live_build_job(session, build)
+        if active is not None:
+            if (
+                intent.kind == "independent"
+                and read_build_intent(active).kind == "dependency"
+            ):
+                # A distinct independent request cannot acquire intent
+                # by silently borrowing a parent's pending execution.
+                raise RecipeBuildAdmissionBusy
+            return active
+        service._release(session, "recipe-build", build.id, now)
+        return service._start_build_in_session(
+            session,
+            build,
+            plan,
+            actor=actor,
+            request_id=request_id,
+            now=now,
+            # Only a forced rebuild replaces a succeeded receipt.
+            force=build.state == RecipeBuildState.SUCCEEDED.value,
+            intent=intent,
+        )
+    if build.state == RecipeBuildState.FAILED.value:
+        previous = session.scalar(
+            select(Job)
+            .where(
+                Job.kind == WireAgentOperation.RECIPE_BUILD.value,
+                Job.state.in_(
+                    job_states.words(
+                        LifecycleState.FAILED,
+                        LifecycleState.CANCELLED,
+                    )
+                ),
+                Job.owner_id == build.id,
+                Job.payload["plan_digest"].as_string() == build.build_input_sha256,
+            )
+            .order_by(Job.updated_at.desc())
+            .limit(1)
+        )
+        if previous is None:
+            # A failed build with no failed receipt: the evidence is
+            # rebuilt by starting the build again.
+            retire_as_unknown(
+                "recipe.build-receipt",
+                build.id,
+                BookkeepingReason.ROW_INCOMPLETE,
+                "failed build has no failed receipt",
+            )
+            return service._start_build_in_session(
+                session,
+                build,
+                plan,
+                actor=actor,
+                request_id=request_id,
+                now=now,
+                intent=intent,
+            )
+        if previous.state == LifecycleState.CANCELLED.value:
+            cancellation = build_cancellation(previous)
+            if cancellation is None or cancellation.cancelled is not True:
+                raise RecipeRetryLater(
+                    f"{RecipeBuildCode.CANCELLATION_PENDING}: cancelled "
+                    f"build job {previous.id} has not settled its cleanup",
+                    reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                )
+            return service._start_build_in_session(
+                session,
+                build,
+                plan,
+                actor=actor,
+                request_id=request_id,
+                now=now,
+                intent=intent,
+            )
+        return service._retry_build_in_session(
+            session,
+            previous,
+            actor=actor,
+            request_id=request_id,
+            now=now,
+            intent=intent,
+        )
+    if build.state == RecipeBuildState.PLANNED.value:
+        return service._start_build_in_session(
+            session,
+            build,
+            plan,
+            actor=actor,
+            request_id=request_id,
+            now=now,
+            intent=intent,
+        )
+    raise RecipeRequestInvalid(
+        "recipe build preview is stale",
+        reason=InvalidRequestReason.SUPERSEDED,
+    )

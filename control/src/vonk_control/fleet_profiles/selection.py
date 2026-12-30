@@ -17,16 +17,13 @@ from vonk_control.admission_locking import (
     ConstraintDefect,
     ConstraintReplan,
     ConstraintReplay,
-    acquire_admission_keys,
     admitting,
     busy_detail,
     is_admission_contention,
-    node_admission_key,
 )
 from vonk_control.auth import MUTATION_ROLES, Actor
 from vonk_control.fleet_profiles.capacity import release_unassigned_profile_claims
 from vonk_control.fleet_profiles.contracts import (
-    FleetProfileAdmissionBusy,
     FleetProfileAdmissionDefect,
     FleetProfileAdmissionEffectBusy,
     FleetProfileConflict,
@@ -45,6 +42,7 @@ from vonk_control.models.fleet import (
     FleetProfileSelection,
     User,
 )
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.waits.persisted import read_wait
 
 if TYPE_CHECKING:
@@ -165,10 +163,10 @@ class FleetProfileService:
     ) -> Generator[Session]:
         """Open the short transaction used to accept a reviewed profile plan.
 
-        Node advisory locks and the explicit row locks below serialize the
-        effects this transaction owns. A whole-table PostgreSQL fence would
-        make routine heartbeat and telemetry writes unrelated fleet blockers;
-        exact plan, roster, catalog and capacity checks remain authoritative.
+        Per-node ``node_capacity`` compare-and-swap serializes overlapping
+        admissions without holding advisory locks or row locks across
+        unrelated tables; exact plan, roster, catalog and capacity checks
+        remain authoritative.
         """
         self = _typing_cast("_FleetProfileService", self)  # noqa: PLW0642 -- assembled mixin interface
         try:
@@ -176,23 +174,10 @@ class FleetProfileService:
                 if not platform_maintenance:
                     self._authorize(session, actor)
                 try:
-                    acquire_admission_keys(
-                        session,
-                        tuple(node_admission_key(node_id) for node_id in node_ids),
-                        holder="profile-admission",
-                    )
-                except AdmissionLockBusy as error:
-                    raise FleetProfileAdmissionBusy(
-                        _admission_wait(error), holder=error.holder
-                    ) from error
-                except OperationalError as error:
-                    if is_admission_contention(error):
-                        raise FleetProfileAdmissionBusy(
-                            _admission_wait(error)
-                        ) from None
-                    raise
-                try:
-                    yield session
+                    with node_capacity_admission(
+                        session, node_ids, holder="profile-admission"
+                    ):
+                        yield session
                 except AdmissionLockBusy as error:
                     raise FleetProfileAdmissionEffectBusy(
                         _admission_wait(error)

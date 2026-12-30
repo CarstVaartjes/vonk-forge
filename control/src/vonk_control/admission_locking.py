@@ -1,18 +1,23 @@
-"""Canonical, nonblocking SQL locks for resource admission transactions."""
+"""Shared contention budgets, conflict classification, and transaction labeling.
+
+Resource admission coordinates overlapping Sparks through per-node
+``node_capacity`` compare-and-swap (see :mod:`vonk_control.node_capacity`).
+The former 16-table ``_ROW_LOCK_ORDER`` and PostgreSQL advisory keys were
+removed under owner-approved lock plan L11.
+"""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
 
-from sqlalchemy import Index, PrimaryKeyConstraint, Select, UniqueConstraint, text
-from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy import Index, PrimaryKeyConstraint, UniqueConstraint, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from vonk_agent_protocol.agent_words import Disposition
@@ -27,42 +32,15 @@ from vonk_control.model_primitives import Base
 from vonk_control.settings import DATABASE_WAIT_BUDGETS
 
 _BUSY_SQLSTATES = frozenset({"55P03", "40P01", "40001", "57014"})
-_ROW_LOCK_ORDER = (
-    "fleet_profiles",
-    "agent_nodes",
-    "catalog_document_revisions",
-    "cluster_mappings",
-    "recipe_builds",
-    "recipe_installations",
-    "cluster_mapping_nodes",
-    "installation_nodes",
-    "node_inventory_snapshots",
-    "resource_reservations",
-    "fleet_profile_applications",
-    "model_cache_operations",
-    "model_cache_sets",
-    "jobs",
-    "agent_operations",
-    "agent_operation_attempts",
-)
-_ROW_LOCK_RANK = {table: rank for rank, table in enumerate(_ROW_LOCK_ORDER)}
-# Rows whose key never changes and which agent traffic references through
-# foreign keys. They are locked FOR NO KEY UPDATE: that excludes every other
-# updater but never the KEY SHARE a child row's foreign-key check takes (a
-# child insert, or a child row written twice in one transaction), so contact,
-# result, snapshot and telemetry writes cannot refuse admission.
-_KEY_STABLE_TABLES = frozenset({"agent_nodes"})
 
 
 class AdmissionLockBusy(UnknownOutcomeError, RuntimeError):
-    """An admission lock could not be acquired within its bound.
+    """An admission could not commit within its contention or CAS bound.
 
-    ``holder`` names the kind of work that holds the lock when PostgreSQL could
-    say (see ``acquire_admission_keys``); it is ``None`` when it is unknown.
-    ``sqlstate`` is the PostgreSQL condition that ended the attempt (``None``
-    for a refused advisory try-lock). NOWAIT and an expired lock wait leave no
-    blocking edge to inspect; their row-lock holder is unknown. Unrelated open
-    transactions are never presented as evidence of a blocking owner.
+    Raised when a target node's ``node_capacity`` version changed concurrently
+    (requiring a fresh re-plan) or when PostgreSQL aborted a bounded lock wait.
+    ``holder`` names the kind of work involved when known; ``sqlstate`` carries
+    the PostgreSQL condition when a database error ended the attempt.
     """
 
     #: A live owner or dependency holds the work: a wait, never a spent retry.
@@ -90,7 +68,7 @@ PATIENT_AFTER_RETRIES = 3
 def admission_attempts() -> Iterator[int]:
     """The attempts of one request-led admission (see ``bounded_retry``).
 
-    A try-lock refusal is contention that normally clears in milliseconds, so
+    A CAS mismatch or contention refusal normally clears in milliseconds, so
     a request that queues work retries it ``PATIENT_AFTER_RETRIES`` times in all
     before it reports the refusal to its requester.
     """
@@ -103,14 +81,11 @@ _PATIENCE_MS: ContextVar[int] = ContextVar("vonk_admission_patience_ms", default
 
 @contextmanager
 def patient_admission(refused_retries: int) -> Generator[None]:
-    """Let admission transactions in this context queue for their locks.
+    """Widen admission lock waits to ``patient_admission_lock_timeout_ms``.
 
-    A try-lock never queues, so a background writer that takes and releases a
-    node's lock often enough can refuse every try forever.  After
-    ``PATIENT_AFTER_RETRIES`` refusals the owning operation asks for patience:
-    its next attempt waits, in PostgreSQL's FIFO lock queue and bounded by the
-    patient lock timeout, and background writers (which only ever try) then fail
-    on that node until it has been served.
+    After ``PATIENT_AFTER_RETRIES`` refusals the owning operation asks for
+    patience so bounded implicit foreign-key/index/row waits get a wider finite
+    budget before giving up.
     """
 
     if refused_retries < PATIENT_AFTER_RETRIES:
@@ -153,52 +128,6 @@ def busy_detail(error: BaseException | None) -> str:
         if error is not None
         else "Admission is waiting"
     )
-
-
-class AdmissionLockNamespace(StrEnum):
-    """Only node capacity has a cooperative admission lock identity."""
-
-    NODE = "node"
-
-
-@dataclass(frozen=True, slots=True, order=True)
-class AdmissionLockKey:
-    """One cooperative node-capacity lock, sorted by exact node identity."""
-
-    identity: str
-    namespace: AdmissionLockNamespace = field(
-        init=False, default=AdmissionLockNamespace.NODE
-    )
-
-    def __post_init__(self) -> None:
-        if not self.identity:
-            raise ValueError("admission lock keys must name a nonempty node identity")
-
-    @property
-    def database_key(self) -> str:
-        return f"vonk-admission:{self.namespace}:{self.identity}"
-
-
-@dataclass(frozen=True, slots=True)
-class AdmissionRowLock:
-    """A declared model-scoped row set for one admission transaction."""
-
-    name: str
-    model: type[Any]
-    statement: Select[Any]
-
-    def __post_init__(self) -> None:
-        if not self.name:
-            raise ValueError("admission row-lock name is empty")
-        table = self.model.__tablename__
-        if table not in _ROW_LOCK_RANK:
-            raise ValueError(f"admission row-lock table is not ordered: {table}")
-
-
-def node_admission_key(node_id: str) -> AdmissionLockKey:
-    """Return the common cooperative lock identity for one target node."""
-
-    return AdmissionLockKey(node_id)
 
 
 def is_admission_contention(error: DBAPIError) -> bool:
@@ -426,9 +355,10 @@ def admission_wait_exhausted(error: BaseException) -> bool:
     """Whether this request already spent a PostgreSQL wait budget.
 
     Implicit index/FK lock timeouts and statement timeouts have already waited;
-    repeating them in the request multiplies the admission latency. Immediate
-    advisory/NOWAIT refusals are normalized as AdmissionLockBusy and can still
-    retry. Patient admission waits have their own explicit finite budget.
+    repeating them in the request multiplies the admission latency. CAS version
+    mismatches and immediate refusals are normalized as AdmissionLockBusy and
+    can still retry. Patient admission waits have their own explicit finite
+    budget.
     """
 
     seen: set[int] = set()
@@ -445,94 +375,6 @@ def admission_wait_exhausted(error: BaseException) -> bool:
     return False
 
 
-def acquire_admission_keys(
-    session: Session,
-    keys: Collection[AdmissionLockKey],
-    *,
-    holder: str | None = None,
-) -> None:
-    """Try every declared advisory key in canonical order, without waiting.
-
-    ``holder`` names the kind of work taking the keys (for example
-    ``"profile-admission"``). It labels this transaction's PostgreSQL session
-    for as long as the transaction lives, which is how a taker that finds a key
-    busy can name the work that holds it instead of only saying "busy".
-    """
-
-    if not keys:
-        return
-    if session.get_bind().dialect.name != "postgresql":
-        return
-    patient = _patient()
-    set_admission_timeout(session)
-    if holder:
-        _label_transaction(session, holder)
-    function = "pg_advisory_xact_lock" if patient else "pg_try_advisory_xact_lock"
-    statement = text(f"SELECT {function}(hashtextextended(:key, 0))")
-    for key in sorted(set(keys)):
-        try:
-            with session.begin_nested():
-                acquired = session.scalar(statement, {"key": key.database_key})
-        except OperationalError as error:
-            _raise_if_busy(error)
-            raise
-        if patient:
-            continue  # the blocking form returns only once it holds the key
-        if acquired is not True:
-            owner = _key_holder(session, key)
-            raise AdmissionLockBusy(
-                f"admission lock {key.namespace} is busy"
-                + (f" (held by {owner})" if owner else "; blocking pid unavailable"),
-                holder=owner,
-            )
-
-
-def lock_admission_rows(
-    session: Session, requests: Collection[AdmissionRowLock]
-) -> Mapping[str, tuple[Any, ...]]:
-    """Lock the complete declared row set by canonical table and primary key.
-
-    The caller must determine and declare all row groups before calling this
-    function. If a later re-read discovers another row that must be locked, the
-    caller must roll back and replan rather than append an earlier lock.
-    """
-
-    names = [request.name for request in requests]
-    if len(names) != len(set(names)):
-        raise ValueError("admission row-lock names must be unique")
-    postgres = session.get_bind().dialect.name == "postgresql"
-    if postgres:
-        set_admission_timeout(session)
-    locked: dict[str, tuple[Any, ...]] = {}
-    ordered = sorted(
-        requests,
-        key=lambda request: (
-            _ROW_LOCK_RANK[request.model.__tablename__],
-            request.model.__tablename__,
-            request.name,
-        ),
-    )
-    for request in ordered:
-        primary_key = tuple(request.model.__mapper__.primary_key)
-        if not primary_key:
-            raise ValueError("admission row-lock model has no primary key")
-        statement = request.statement.order_by(None).order_by(*primary_key)
-        if postgres:
-            statement = statement.with_for_update(
-                of=request.model,
-                nowait=not _patient(),
-                key_share=request.model.__tablename__ in _KEY_STABLE_TABLES,
-            )
-        statement = statement.execution_options(populate_existing=True)
-        try:
-            with session.begin_nested():
-                locked[request.name] = tuple(session.scalars(statement))
-        except OperationalError as error:
-            _raise_if_busy(error, table=request.model.__tablename__)
-            raise
-    return locked
-
-
 _HOLDER_PREFIX = "vonk:"
 
 
@@ -541,48 +383,14 @@ def label_transaction(session: Session, holder: str) -> None:
 
     if session.get_bind().dialect.name != "postgresql":
         return
-    _label_transaction(session, holder)
-
-
-def _label_transaction(session: Session, holder: str) -> None:
     session.execute(
         text("SELECT set_config('application_name', :name, true)"),
         {"name": f"{_HOLDER_PREFIX}{holder}"[:63]},
     )
 
 
-def _key_holder(session: Session, key: AdmissionLockKey) -> str | None:
-    """The labelled work holding one advisory key, when PostgreSQL can say.
-
-    Best effort and read only: include unlabelled owners by PID. A failed
-    observation answers ``None`` and never changes the refusal.
-    """
-
-    try:
-        with session.begin_nested():
-            row = session.execute(
-                text(
-                    "SELECT a.pid, a.application_name FROM pg_locks l "
-                    "JOIN pg_stat_activity a ON a.pid = l.pid "
-                    "WHERE l.locktype = 'advisory' AND l.granted "
-                    # Advisory keys are per database; pg_locks lists every one.
-                    "AND a.datname = current_database() "
-                    "AND l.pid <> pg_backend_pid() AND l.objsubid = 1 "
-                    "AND ((l.classid::bigint << 32) | l.objid::bigint) "
-                    "= hashtextextended(:key, 0) "
-                    "LIMIT 1"
-                ).bindparams(key=key.database_key)
-            ).one_or_none()
-    except DBAPIError:
-        return None
-    if row is None:
-        return None
-    pid, name = row
-    return f"pid {pid} {(name or 'unnamed').removeprefix(_HOLDER_PREFIX)}"
-
-
 def set_admission_timeout(session: Session) -> None:
-    """Apply the fixed admission bound to implicit index/FK waits."""
+    """Apply the fixed admission bound to implicit index/FK/CAS waits."""
 
     if session.get_bind().dialect.name != "postgresql":
         return
@@ -598,25 +406,9 @@ def _sqlstate(error: DBAPIError) -> str | None:
     return getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
 
 
-def _raise_if_busy(error: OperationalError, *, table: str | None = None) -> None:
-    if not is_admission_contention(error):
-        return
-    sqlstate = _sqlstate(error)
-    # NOWAIT never queues, and a timeout has already removed its wait edge.
-    # pg_blocking_pids cannot identify that former holder; a bystander's last
-    # SELECT is no evidence of which transaction retained the row lock.
-    raise AdmissionLockBusy(
-        "admission lock is busy"
-        + (f" on {table}" if table else "")
-        + f" (SQLSTATE {sqlstate})"
-        + "; blocking pid unavailable after lock refusal",
-        sqlstate=sqlstate,
-    ) from error
-
-
 @dataclass(frozen=True, slots=True)
 class AdmissionLockHolder:
-    """One backend that holds an admission advisory lock right now."""
+    """Legacy wire shape kept empty now that admission uses ``node_capacity`` CAS."""
 
     node_id: str | None
     namespace: str
@@ -628,7 +420,7 @@ class AdmissionLockHolder:
 
 @dataclass(frozen=True, slots=True)
 class OpenTransaction:
-    """One open database transaction, whether or not it holds an advisory key."""
+    """One open database transaction observed in ``pg_stat_activity``."""
 
     application_name: str
     state: str
@@ -643,28 +435,15 @@ class AdmissionLockReport:
 
 
 def report_admission_locks(session: Session) -> AdmissionLockReport:
-    """Read only: the admission locks held now, who holds them, and for how long.
+    """Read only: open database transactions.
 
-    Advisory keys are hashed, so each held lock is mapped back to a node by
-    hashing every known node's key.  Row locks are not listed by PostgreSQL;
-    ``open_transactions`` names the transactions that could hold one.
+    Admission no longer holds advisory keys (replaced by ``node_capacity`` CAS
+    under lock plan L11), so ``held`` is always empty while
+    ``open_transactions`` continues to surface active client backends.
     """
 
     if session.get_bind().dialect.name != "postgresql":
         return AdmissionLockReport((), ())
-    held = session.execute(
-        text(
-            "SELECT n.node_id, a.application_name, a.state, "
-            "EXTRACT(EPOCH FROM (now() - a.xact_start)), "
-            "left(regexp_replace(a.query, '\\s+', ' ', 'g'), 80) "
-            "FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
-            "LEFT JOIN agent_nodes n ON ((l.classid::bigint << 32) | l.objid::bigint) "
-            "= hashtextextended('vonk-admission:node:' || n.node_id, 0) "
-            "WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 "
-            "AND a.datname = current_database() AND a.pid <> pg_backend_pid() "
-            "ORDER BY a.xact_start"
-        )
-    ).all()
     open_rows = session.execute(
         text(
             "SELECT application_name, state, "
@@ -676,17 +455,7 @@ def report_admission_locks(session: Session) -> AdmissionLockReport:
         )
     ).all()
     return AdmissionLockReport(
-        tuple(
-            AdmissionLockHolder(
-                node_id,
-                "node" if node_id else "other",
-                (name or "unnamed").removeprefix(_HOLDER_PREFIX),
-                state,
-                float(age or 0),
-                query,
-            )
-            for node_id, name, state, age, query in held
-        ),
+        (),
         tuple(
             OpenTransaction(
                 (name or "unnamed").removeprefix(_HOLDER_PREFIX),

@@ -22,11 +22,7 @@ from vonk_agent_protocol.lifecycle_vocabulary import (
 from vonk_agent_protocol.outcome import SecurityRefusalError, UnknownOutcomeError
 from vonk_agent_protocol.reason_codes.recipes import RecipeBuildCode, RecipeImageCode
 from vonk_agent_protocol.state_machines import NodeIdentityState
-from vonk_control.admission_locking import (
-    AdmissionLockBusy,
-    acquire_admission_keys,
-    node_admission_key,
-)
+from vonk_control.admission_locking import AdmissionLockBusy
 from vonk_control.availability_production.build_observation import (
     AvailabilityUnsettled,
     _cached_build_receipt,
@@ -55,6 +51,7 @@ from vonk_control.models.catalog import CatalogDocumentRevision
 from vonk_control.models.fleet import AgentNode
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.operations.blockers import make_blocker
 from vonk_control.recipe_builds.cancellation import (
     BuildConsumerError,
@@ -610,22 +607,8 @@ class _ImageAvailabilitySteps:
                     occupied: list[str] = []
 
                     for candidate_id in candidate_ids:
-                        try:
-                            acquire_admission_keys(
-                                session,
-                                (node_admission_key(candidate_id),),
-                                holder="image-availability",
-                            )
-                        except AdmissionLockBusy as error:
-                            skipped[candidate_id] = (
-                                RecipeImageCode.BUILDER_BUSY,
-                                str(error),
-                            )
-                            continue
                         locked = session.scalar(
-                            select(AgentNode)
-                            .where(AgentNode.node_id == candidate_id)
-                            .with_for_update(skip_locked=True)
+                            select(AgentNode).where(AgentNode.node_id == candidate_id)
                         )
                         if locked is None:
                             skipped[candidate_id] = (
@@ -705,28 +688,6 @@ class _ImageAvailabilitySteps:
                 prebuilt_unused = planned_decision
             pulls_prebuilt = planned_decision is not None and planned_decision.used
             with self.sessions.begin() as session:
-                try:
-                    acquire_admission_keys(
-                        session,
-                        (node_admission_key(candidate_id),),
-                        holder="image-availability",
-                    )
-                except AdmissionLockBusy as error:
-                    skipped[candidate_id] = (
-                        RecipeImageCode.BUILDER_BUSY,
-                        str(error),
-                    )
-                    attempted_candidates.add(candidate_id)
-                    selected_candidate = next(
-                        (
-                            other_id
-                            for other_id in candidate_ids
-                            if other_id != candidate_id
-                            and other_id not in attempted_candidates
-                        ),
-                        None,
-                    )
-                    continue
                 parent = self.service._require_claim(session, claim)
                 parent_payload = parent.payload
                 parent_runtime = require_mapping(parent_payload["runtime"], "runtime")
@@ -736,9 +697,7 @@ class _ImageAvailabilitySteps:
                     selected_candidate = None
                     continue
                 locked = session.scalar(
-                    select(AgentNode)
-                    .where(AgentNode.node_id == candidate_id)
-                    .with_for_update(skip_locked=True)
+                    select(AgentNode).where(AgentNode.node_id == candidate_id)
                 )
                 if locked is None:
                     skipped[candidate_id] = (
@@ -790,9 +749,60 @@ class _ImageAvailabilitySteps:
                     )
                     continue
                 try:
-                    selected_plan = self.recipe_builds.persist_plan_in_session(
-                        session, prepared, now=self.clock()
+                    with node_capacity_admission(
+                        session, (candidate_id,), holder="image-availability"
+                    ):
+                        selected_plan = self.recipe_builds.persist_plan_in_session(
+                            session, prepared, now=self.clock()
+                        )
+                        if selected_plan is None:
+                            session.rollback()
+                            return BuildUnsettled(
+                                RecipeImageCode.BUILD_UNAVAILABLE,
+                                "selected Recipe build plan is unavailable",
+                                reason=WaitReason.OBSERVATION_UNAVAILABLE,
+                            )
+                        build_input_sha256 = selected_plan.build_input_sha256
+                        verify_build_dependency(
+                            session,
+                            recipe_revision_id=revision_id,
+                            builder_node_id=candidate_id,
+                            build_input_sha256=build_input_sha256,
+                            build_id=selected_plan.build_id,
+                        )
+                        assigned_runtime = dict(parent_runtime)
+                        assigned_runtime["builder_node_id"] = candidate_id
+                        assigned_runtime["build_input_sha256"] = build_input_sha256
+                        parent.payload = dict(parent_payload) | {
+                            "runtime": assigned_runtime,
+                            "build_input_sha256": build_input_sha256,
+                            "identity_key": build_input_sha256,
+                            PREBUILT_PULL_KEY: pulls_prebuilt,
+                        }
+                        parent.updated_at = self.clock()
+                except AdmissionLockBusy as error:
+                    session.rollback()
+                    skipped[candidate_id] = (
+                        RecipeImageCode.BUILDER_BUSY,
+                        str(error),
                     )
+                    builder_node_id = None
+                    selected_plan = None
+                    attempted_candidates.add(candidate_id)
+                    selected_candidate = next(
+                        (
+                            other_id
+                            for other_id in candidate_ids
+                            if other_id != candidate_id
+                            and other_id not in attempted_candidates
+                        ),
+                        None,
+                    )
+                    continue
+                except BuildConsumerError as error:
+                    # The plan persisted above is not kept without its owner.
+                    session.rollback()
+                    return _dependency_unsettled(error)
                 except (UnknownOutcomeError, RecipeImageAvailabilityError) as error:
                     code = str(getattr(error, "code", ""))
                     if code in _BUILDER_ADMISSION_CODES:
@@ -812,36 +822,6 @@ class _ImageAvailabilitySteps:
                     session.rollback()
                     return _planning_failure(error)
                 builder_node_id = candidate_id
-                if selected_plan is None:
-                    session.rollback()
-                    return BuildUnsettled(
-                        RecipeImageCode.BUILD_UNAVAILABLE,
-                        "selected Recipe build plan is unavailable",
-                        reason=WaitReason.OBSERVATION_UNAVAILABLE,
-                    )
-                build_input_sha256 = selected_plan.build_input_sha256
-                try:
-                    verify_build_dependency(
-                        session,
-                        recipe_revision_id=revision_id,
-                        builder_node_id=candidate_id,
-                        build_input_sha256=build_input_sha256,
-                        build_id=selected_plan.build_id,
-                    )
-                except BuildConsumerError as error:
-                    # The plan persisted above is not kept without its owner.
-                    session.rollback()
-                    return _dependency_unsettled(error)
-                assigned_runtime = dict(parent_runtime)
-                assigned_runtime["builder_node_id"] = candidate_id
-                assigned_runtime["build_input_sha256"] = build_input_sha256
-                parent.payload = dict(parent_payload) | {
-                    "runtime": assigned_runtime,
-                    "build_input_sha256": build_input_sha256,
-                    "identity_key": build_input_sha256,
-                    PREBUILT_PULL_KEY: pulls_prebuilt,
-                }
-                parent.updated_at = self.clock()
         if builder_node_id is None:
             # A resolved plan always carries the builder that produced it, so
             # without one the operation can only wait for capacity.

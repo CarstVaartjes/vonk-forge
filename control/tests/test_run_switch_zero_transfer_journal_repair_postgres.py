@@ -24,12 +24,6 @@ from vonk_agent_protocol.reason_codes.runs import JournalRepairCode
 from vonk_agent_protocol.state_machines import ReservationState
 from vonk_agent_protocol.wire_model import OperationProgress, canonical_message
 from vonk_control import terminal_history_collection
-from vonk_control.admission_locking import (
-    AdmissionRowLock,
-    acquire_admission_keys,
-    lock_admission_rows,
-    node_admission_key,
-)
 from vonk_control.agent_jobs.service import AgentJobService
 from vonk_control.db.startup import initialize_database
 from vonk_control.jobs.documents import RunSwitchRunIntent
@@ -43,6 +37,7 @@ from vonk_control.models.execution import ResourceReservation
 from vonk_control.models.fleet import AgentNode, FleetProfileApplication
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation, AgentOperationAttempt
+from vonk_control.node_capacity import node_capacity_admission
 from vonk_control.operations.contract import OperationRecoveryAction
 from vonk_control.recipe_operations.service import RecipeOperationService
 from vonk_control.run_switch_contract.journal import (
@@ -1500,22 +1495,15 @@ def test_capacity_admission_succeeds_while_journal_repair_transaction_is_held(
                 node = admission.get(AgentNode, nodes[0])
                 assert node is not None
                 ordinal = node.workload_intent_ordinal
-                acquire_admission_keys(
-                    admission,
-                    (node_admission_key(nodes[0]),),
-                    holder="run-admission",
-                )
-                locked_nodes = lock_admission_rows(
-                    admission,
-                    (
-                        AdmissionRowLock(
-                            "nodes",
-                            AgentNode,
-                            select(AgentNode).where(AgentNode.node_id == nodes[0]),
-                        ),
-                    ),
-                )["nodes"]
-                assert tuple(row.node_id for row in locked_nodes) == (nodes[0],)
+                with node_capacity_admission(
+                    admission, (nodes[0],), holder="run-admission"
+                ):
+                    locked_nodes = tuple(
+                        admission.scalars(
+                            select(AgentNode).where(AgentNode.node_id == nodes[0])
+                        )
+                    )
+                    assert tuple(row.node_id for row in locked_nodes) == (nodes[0],)
                 updated = admission.execute(
                     update(AgentNode)
                     .where(

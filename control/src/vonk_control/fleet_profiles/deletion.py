@@ -9,7 +9,7 @@ from uuid import NAMESPACE_OID, uuid5
 from sqlalchemy import delete, select, update
 
 from vonk_agent_protocol.lifecycle_vocabulary import InvalidRequestReason
-from vonk_control.admission_locking import AdmissionRowLock, lock_admission_rows
+from vonk_control.admission_locking import set_admission_timeout
 from vonk_control.categorized_errors import MissingRecord
 from vonk_control.fleet_profile_contract.definitions import FleetProfileDeletion
 from vonk_control.fleet_profile_contract.vocabulary import FLEET_PROFILE_ENDED_STATES
@@ -88,19 +88,12 @@ class FleetProfileService:
         # The one profile lock a load also takes closes the load-vs-delete
         # race; contention is the existing busy answer, retried by the caller.
         with self._admission_session(actor) as session:
-            found = lock_admission_rows(
-                session,
-                (
-                    AdmissionRowLock(
-                        "deleted-profile",
-                        FleetProfile,
-                        select(FleetProfile).where(FleetProfile.id == profile_id),
-                    ),
-                ),
-            )["deleted-profile"]
-            if not found:
+            set_admission_timeout(session)
+            row = session.get(
+                FleetProfile, profile_id, with_for_update={"nowait": True}
+            )
+            if row is None:
                 return FleetProfileDeletion(number=number, outcome="already-gone")
-            row = found[0]
             _stale(expected_revision, row.revision)
             unfinished = session.scalar(
                 select(FleetProfileApplication.id)

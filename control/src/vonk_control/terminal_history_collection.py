@@ -94,6 +94,7 @@ from vonk_control.models.fleet import (
     AgentNodeProfile,
     FleetProfileApplication,
     FleetProfileSelection,
+    NodeCapacity,
 )
 from vonk_control.models.jobs import ControlProcessHeartbeat, Job, JobAttempt
 from vonk_control.models.mapping import ClusterMapping, ClusterMappingNode
@@ -629,6 +630,7 @@ def retention_rules(*, current_worker: str | None = None) -> tuple[RetentionRule
                 AgentNodeContact.node_id,
                 AgentNodeProfile.node_id,
                 AgentCertificateRotation.node_id,
+                NodeCapacity.node_id,
                 NodeTelemetryLatest.node_id,
                 NodeTelemetrySample.node_id,
                 NodeSnapshot.node_id,

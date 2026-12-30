@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -167,6 +168,28 @@ class AgentNodeContact(Base):
             ),
             nullable=True,
         )
+    )
+
+
+class NodeCapacity(Base):
+    """Per-Spark monotonic CAS version row for resource admission.
+
+    Admission reads plainly, plans once, writes its reservations, and bumps
+    each target node's version with ``UPDATE ... WHERE version = :read``.
+    A concurrent bump rolls back the loser so it re-plans on fresh rows
+    without advisory locks or row locks across unrelated tables
+    (owner-approved lock plan L11).
+    """
+
+    __tablename__ = "node_capacity"
+    __table_args__ = (
+        CheckConstraint("version >= 0", name="ck_node_capacity_version_non_negative"),
+    )
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("agent_nodes.node_id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
     )
 
 

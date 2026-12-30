@@ -26,7 +26,6 @@ from cluster_profiles.controller_cli.profile_load import (
 )
 from vonk_agent_protocol.claims import AgentRuntimeIdentity
 from vonk_agent_protocol.wire_model import canonical_message
-from vonk_control.admission_locking import acquire_admission_keys, node_admission_key
 from vonk_control.auth import Actor
 from vonk_control.fleet_profile_contract.definitions import FleetProfileInput
 from vonk_control.fleet_profile_contract.review import FleetProfileApplicationView
@@ -53,6 +52,7 @@ from vonk_control.models.fleet import (
 )
 from vonk_control.models.jobs import Job
 from vonk_control.models.operations import AgentOperation
+from vonk_control.node_capacity import bump_node_capacity, read_node_capacity_versions
 from vonk_control.run_switch_operations.service import RunSwitchOperationService
 
 from .consumer_outcomes import not_adopted
@@ -1142,13 +1142,13 @@ def test_superseded_child_contention_is_parked_without_holding_admission(
                 assert replay.json()["request_key"] == request_body["request_key"]
                 with sessions.begin() as admission:
                     scope = tuple(admission.scalars(select(AgentNode.node_id)))
-                    # This independent SQL transaction can take every node
-                    # gate before the locker rolls back: the HTTP request
-                    # retained its receipt, not its admission transaction.
-                    acquire_admission_keys(
-                        admission,
-                        tuple(node_admission_key(node_id) for node_id in scope),
-                        holder="profile-contention-proof",
+                    # This independent SQL transaction can bump every node's
+                    # capacity version before the locker rolls back: the HTTP
+                    # request retained its receipt, not its admission
+                    # transaction.
+                    expected = read_node_capacity_versions(admission, scope)
+                    bump_node_capacity(
+                        admission, expected, holder="profile-contention-proof"
                     )
                 with sessions() as session:
                     assert (

@@ -39,6 +39,7 @@ from vonk_control.models.fleet import (
     AgentNode,
     AgentNodeProfile,
 )
+from vonk_control.node_capacity import ensure_node_capacity_row
 from vonk_control.pki.issuance import IssuedCertificate
 from vonk_control.pki.issuance_contract import CertificateIssuanceBinding
 from vonk_control.security.enrollment import (
@@ -90,6 +91,7 @@ def _persist_issued_enrollment(
             )
         )
         ensure_contact(session, enrollment.node_id)
+        ensure_node_capacity_row(session, enrollment.node_id)
         generation = 1
     else:
         if purpose != EnrollmentPurpose.RE_ENROLL:
@@ -98,6 +100,7 @@ def _persist_issued_enrollment(
             )
         require_node(node)
         ensure_contact(session, enrollment.node_id)
+        ensure_node_capacity_row(session, enrollment.node_id)
         certificates = list(
             session.scalars(
                 select(AgentCertificate)
