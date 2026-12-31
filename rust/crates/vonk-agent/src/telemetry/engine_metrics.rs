@@ -257,7 +257,9 @@ const VLLM: Format = Format {
 /// step by `mode`, so the token fields read that (absent before v0.5.8). Prompt
 /// tokens include cached ones, as the reading's `prompt_tokens` does
 /// everywhere: `prefill_compute` plus `prefill_cache`. Its `token_usage` is
-/// rounded to two decimals, so it is a coarse KV ratio.
+/// rounded to two decimals, so it is a coarse KV ratio. `num_retracted_reqs`
+/// is a non-cumulative gauge and is intentionally ignored in favour of the
+/// cumulative `num_retracted_requests_total` counter (absent until incremented).
 const SGLANG: Format = Format {
     format: EngineFormat::Sglang,
     prefix: "sglang:",

@@ -45,8 +45,9 @@ The monitor scrapes `<address>:<port>/metrics` of the targets (eight at a time) 
 750 ms deadline (2 MiB cap per reply) beside the host readings, so an upload may wait up to 750 ms for it; an engine that is
 late, oversized, not answering 200 or in an unknown format is left out of that
 sample. The format is recognised by the metric-name prefix: `tensorfold:`
-(verbatim capture), `vllm:` (also gr8), `sglang:` and `llamacpp:` (names from
-each engine's source; `engine-metrics-v1.json` holds the vectors). Values are
+(verbatim capture), `vllm:` (verbatim capture; gr8 shares the prefix),
+`sglang:` and `llamacpp:` (verbatim captures; `engine-metrics-v1.json` holds the
+vectors). Values are
 summed across label sets, except the KV cache ratio, which is the fullest
 pool's. SGLang's token fields come from `realtime_tokens_total` by `mode`
 (prefill compute, prefill cache, decode), which moves on every engine step; its

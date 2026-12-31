@@ -38,6 +38,36 @@ fn the_vllm_gr8_sglang_and_llama_cpp_samples_give_the_vector_readings() {
 }
 
 #[test]
+fn multi_engine_vllm_and_sglang_retraction_and_cache_labels_aggregate_correctly() {
+    let vllm = "vllm:num_requests_running{engine=\"0\",model_name=\"m\"} 2.0\n\
+                vllm:num_requests_running{engine=\"1\",model_name=\"m\"} 1.0\n\
+                vllm:kv_cache_usage_perc{engine=\"0\",model_name=\"m\"} 0.25\n\
+                vllm:kv_cache_usage_perc{engine=\"1\",model_name=\"m\"} 0.5\n";
+    let vllm_reading = parse_engine(vllm, Uuid::nil()).unwrap();
+    assert_eq!(vllm_reading.requests_running, Some(3));
+    assert_eq!(vllm_reading.kv_cache_usage_ratio, Some(0.5));
+
+    // Real SGLang emits the non-cumulative num_retracted_reqs gauge; only the
+    // cumulative num_retracted_requests_total counter feeds preemptions.
+    let sglang_gauge_only = "sglang:num_retracted_reqs{model_name=\"m\"} 4.0\n\
+                             sglang:realtime_tokens_total{mode=\"prefill_compute\",model_name=\"m\"} 60.0\n\
+                             sglang:realtime_tokens_total{mode=\"prefill_cache\",model_name=\"m\"} 40.0\n";
+    let reading = parse_engine(sglang_gauge_only, Uuid::nil()).unwrap();
+    assert_eq!(reading.preemptions, None);
+    assert_eq!(reading.prompt_tokens, Some(100));
+    assert_eq!(reading.cached_prompt_tokens, Some(40));
+
+    let sglang_counter = "sglang:num_retracted_reqs{model_name=\"m\"} 1.0\n\
+                          sglang:num_retracted_requests_total{model_name=\"m\"} 7.0\n";
+    assert_eq!(
+        parse_engine(sglang_counter, Uuid::nil())
+            .unwrap()
+            .preemptions,
+        Some(7)
+    );
+}
+
+#[test]
 fn a_sum_that_overflows_is_absent_not_infinite() {
     let body = "vllm:e2e_request_latency_seconds_sum 1e308\n\
                     vllm:e2e_request_latency_seconds_sum 1e308\n\
