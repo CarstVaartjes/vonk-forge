@@ -130,13 +130,19 @@ def _transport_env_key() -> tuple[str | None, ...]:
 
 
 class HTTPSSession:
-    """One reusable asyncio runner and httpx2 client for sequential HTTPS calls."""
+    """One reusable asyncio runner and httpx2 client for sequential HTTPS calls.
+
+    Concurrent opens while the pooled runner is in use fall back to isolated
+    per-request runners so threaded readers share one session safely.
+    """
 
     def __init__(self, *, trust_env: bool = True) -> None:
         self._trust_env = trust_env
+        self._lock = threading.Lock()
         self._runner: asyncio.Runner | None = None
         self._client: httpx2.AsyncClient | None = None
         self._env_key: tuple[str | None, ...] | None = None
+        self._in_use = False
         self._closed = False
         self._interrupted = False
 
@@ -144,9 +150,17 @@ class HTTPSSession:
     def closed(self) -> bool:
         return self._closed
 
+    def _checkout(self) -> Self | None:
+        """Reserve the pooled runner for one response, or return None if busy."""
+        with self._lock:
+            if self._closed:
+                raise ValueError("HTTPS session is closed")
+            if self._in_use:
+                return None
+            self._in_use = True
+            return self
+
     def _acquire_runner(self) -> asyncio.Runner:
-        if self._closed:
-            raise ValueError("HTTPS session is closed")
         if self._interrupted and self._runner is not None:
             self._reset_interrupted()
         if self._runner is None:
@@ -176,7 +190,8 @@ class HTTPSSession:
         return self._client
 
     def _mark_interrupted(self) -> None:
-        self._interrupted = True
+        with self._lock:
+            self._interrupted = True
 
     def open(self, request: urllib.request.Request, *, timeout: float) -> HTTPSResponse:
         response = HTTPSResponse(
@@ -187,16 +202,48 @@ class HTTPSSession:
         )
         return _finalize_response(request, response)
 
-    async def _close_client(self) -> None:
-        if self._client is not None:
-            await self._client.aclose()
-
-    def _reset_interrupted(self) -> None:
-        runner, client = self._runner, self._client
+    def _take_runner_locked(
+        self,
+    ) -> tuple[asyncio.Runner | None, httpx2.AsyncClient | None, bool]:
+        runner, client, interrupted = self._runner, self._client, self._interrupted
         self._runner = None
         self._client = None
         self._env_key = None
         self._interrupted = False
+        return runner, client, interrupted
+
+    @staticmethod
+    def _teardown_runner(
+        runner: asyncio.Runner | None,
+        client: httpx2.AsyncClient | None,
+        *,
+        interrupted: bool,
+    ) -> None:
+        if runner is None:
+            return
+        try:
+            if client is not None:
+                runner.run(client.aclose())
+        except Exception:
+            # An interrupted loop may refuse to run its own cleanup. The
+            # interrupt is the real outcome; the sockets die with the process.
+            if not interrupted:
+                raise
+        finally:
+            runner.close()
+
+    def _release(self) -> None:
+        """Release the pooled runner; tear it down if close() ran while busy."""
+        with self._lock:
+            self._in_use = False
+            if not self._closed:
+                return
+            runner, client, interrupted = self._take_runner_locked()
+        self._teardown_runner(runner, client, interrupted=interrupted)
+
+    def _reset_interrupted(self) -> None:
+        with self._lock:
+            runner, client, _ = self._take_runner_locked()
         if runner is None:
             return
 
@@ -210,24 +257,16 @@ class HTTPSSession:
         _defer_sigint(teardown)
 
     def _close_runner(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        runner = self._runner
-        if runner is None:
-            self._client = None
-            return
-        try:
-            runner.run(self._close_client())
-        except Exception:
-            # An interrupted loop may refuse to run its own cleanup. The
-            # interrupt is the real outcome; the sockets die with the process.
-            if not self._interrupted:
-                raise
-        finally:
-            self._client = None
-            self._runner = None
-            runner.close()
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._in_use:
+                # A response is actively driving the runner; its _release()
+                # will tear it down once the loop is no longer running.
+                return
+            runner, client, interrupted = self._take_runner_locked()
+        self._teardown_runner(runner, client, interrupted=interrupted)
 
     def close(self) -> None:
         _defer_sigint(self._close_runner)
@@ -257,12 +296,17 @@ class HTTPSResponse(io.BufferedIOBase):
         trust_env: bool = True,
         _session: HTTPSSession | None = None,
     ) -> None:
-        self._session = _session
-        self._runner = (
-            _session._acquire_runner()
-            if _session is not None
-            else asyncio.Runner(loop_factory=_HTTPSLoop)
-        )
+        self._session = _session._checkout() if _session is not None else None
+        try:
+            self._runner = (
+                self._session._acquire_runner()
+                if self._session is not None
+                else asyncio.Runner(loop_factory=_HTTPSLoop)
+            )
+        except BaseException:
+            if self._session is not None:
+                self._session._release()
+            raise
         self._deadline = self._runner.get_loop().time() + timeout
         self._client: httpx2.AsyncClient | None = None
         self._response: httpx2.Response | None = None
@@ -437,6 +481,8 @@ class HTTPSResponse(io.BufferedIOBase):
             self._client = None
             if owns_runner:
                 self._runner.close()
+            elif self._session is not None:
+                self._session._release()
 
     def _close_after_failure(self) -> None:
         """Close while an exception is in flight, without replacing it."""
