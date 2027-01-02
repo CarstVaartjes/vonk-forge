@@ -31,6 +31,8 @@ from cluster_profiles.control_client.errors import (
 )
 from cluster_profiles.control_client.transfers import ControlClient
 from cluster_profiles.control_transport import HTTPSSession
+from cluster_profiles.controller_cli.selection import _read_concurrently
+from control.tests.insert_collision_support import Rendezvous
 
 
 @pytest.fixture
@@ -107,6 +109,9 @@ def keepalive_https_peer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             self._reply()
 
         def _reply(self) -> None:
+            hook = state.get("on_request")
+            if hook is not None:
+                hook(self.path)
             status = state["status_by_path"].get(self.path, 200)
             override = state["response_by_path"].get(self.path)
             if override is not None:
@@ -356,3 +361,118 @@ def test_https_session_recovers_after_keyboard_interrupt(
         assert session._client is not first_client
         assert first_loop.is_closed()
         assert len(state["calls"]) == 2
+
+
+def test_control_client_serves_concurrent_https_reads_and_cleans_up(
+    keepalive_https_peer,
+) -> None:
+    """Concurrent HTTPS reads on one ControlClient succeed in flight and clean up.
+
+    Catches sharing one asyncio.Runner across worker threads in _read_concurrently
+    (profile add/remove, run, profile), which raises
+    RuntimeError("This event loop is already running").
+    """
+    url, token, state = keepalive_https_peer
+    concurrent_paths = {
+        "/api/profile/90/definition",
+        "/api/recipe/library",
+        "/api/fleet",
+    }
+    barrier = Rendezvous(len(concurrent_paths), timeout=30)
+
+    def hold_until_all_in_flight(path: str) -> None:
+        if path in concurrent_paths:
+            barrier.wait()
+
+    state["response_by_path"]["/api/fleet"] = (
+        "application/x-vonk-observation+ndjson",
+        _observation_body({"nodes": []}, "fleet"),
+    )
+    state["on_request"] = hold_until_all_in_flight
+
+    with ControlClient(url, token) as client:
+        assert client._session is not None
+        first, second, third = _read_concurrently(
+            lambda: client.request("GET", "/api/profile/90/definition"),
+            lambda: client.request("GET", "/api/recipe/library"),
+            lambda: client.request("GET", "/api/fleet"),
+        )
+        assert first.get() == {"ok": True, "path": "/api/profile/90/definition"}
+        assert second.get() == {"ok": True, "path": "/api/recipe/library"}
+        assert third.get() == {"nodes": []}
+
+        runner = client._session._runner
+        http_client = client._session._client
+        assert runner is not None
+        assert http_client is not None
+        loop = runner.get_loop()
+
+        # Subsequent sequential requests continue reusing the pooled runner and client.
+        assert client.request("POST", "/api/profile/90", {"revision": 1}) == {
+            "ok": True,
+            "path": "/api/profile/90",
+        }
+        assert client._session._runner is runner
+        assert client._session._client is http_client
+
+    assert client._session.closed
+    assert loop.is_closed()
+    assert state["closed"].wait(5), "closing ControlClient did not close the TLS socket"
+
+
+def test_https_session_close_while_in_flight_defers_runner_teardown(
+    keepalive_https_peer,
+) -> None:
+    """Closing a session while a worker holds its runner defers teardown until release.
+
+    Catches Ctrl-C unwinding ControlClient.close() on the main thread while a
+    daemon thread from _read_concurrently is still driving the pooled runner.
+    """
+    url, _token, state = keepalive_https_peer
+    in_flight = threading.Event()
+    release = threading.Event()
+
+    def hold_request(path: str) -> None:
+        if path == "/api/slow":
+            in_flight.set()
+            release.wait(30)
+
+    state["on_request"] = hold_request
+
+    session = HTTPSSession()
+    worker_errors: list[BaseException] = []
+    worker_payload: list[bytes] = []
+
+    def worker() -> None:
+        try:
+            with session.open(
+                urllib.request.Request(f"{url}/api/slow", method="GET"), timeout=10
+            ) as response:
+                worker_payload.append(response.read(1024))
+        except BaseException as error:  # noqa: BLE001 -- test captures any worker failure
+            worker_errors.append(error)
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    try:
+        assert in_flight.wait(10), "worker request never reached the server"
+        runner = session._runner
+        assert runner is not None
+        loop = runner.get_loop()
+
+        session.close()
+        assert session.closed
+        with pytest.raises(ValueError):
+            session.open(
+                urllib.request.Request(f"{url}/api/after-close", method="GET"),
+                timeout=5,
+            )
+    finally:
+        release.set()
+        thread.join(timeout=10)
+
+    assert not worker_errors
+    assert worker_payload
+    assert loop.is_closed()
+    assert session._runner is None
+    assert session._client is None
